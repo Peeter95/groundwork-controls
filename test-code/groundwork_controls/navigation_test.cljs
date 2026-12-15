@@ -36,6 +36,10 @@
           pinned   {:left 8 :top 764 :width 206 :height 48}
           next-row (assoc {:left 21 :top 790 :width 314 :height 54} :same-area? true)]
       (is (= [1 0] (navigation/rank :down (assoc services :same-area? true) [pinned next-row])))))
+  (testing "← at a panel's left edge stays: a tile far up and a little left is not 'left' (Iron Rainbow's Choose Location → Downhill)"
+    (let [choose  {:left 140 :top 935 :width 110 :height 28}
+          downhill {:left 116 :top 405 :width 74 :height 70}]
+      (is (= [] (navigation/rank :left choose [downhill])))))
   (testing "a wide tile under a button is not to its right"
     (is (= [] (navigation/rank :right here [{:left 0 :top 150 :width 800 :height 40}])))))
 

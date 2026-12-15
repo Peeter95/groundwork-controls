@@ -46,7 +46,11 @@
         edge  (case dir :right (- tl fr) :left (- fl tr) :down (- tt fb) :up (- ft tb))
         side  (if (#{:left :right} dir) (gap ft fb tt tb) (gap fl fr tl tr))]
     (when (and (> along 2)
-               (case dir :right (> tl ax) :left (< tr ax) :down (> tt ay) :up (< tb ay)))
+               (case dir :right (> tl ax) :left (< tr ax) :down (> tt ay) :up (< tb ay))
+               ;; off to the side only within a cone: at most twice as far
+               ;; sideways as along (about 63°), so ← at a panel's edge
+               ;; doesn't jump far up to whatever is a little to the left
+               (<= side (* 2 (max along (max 0 edge)))))
       (+ (max 0 edge) (* 2 side) (* 0.1 along)))))
 
 (defn- in-line?
@@ -189,10 +193,31 @@
     (.setAttribute js/document.documentElement "data-controls-device" (name device))
     (.removeAttribute js/document.documentElement "data-controls-device")))
 
+(def ^:private comfortable-margin
+  "How far from its list's edge the highlight stays (px): nearer, and the
+   list scrolls it to the middle."
+  64)
+
+(defn- reveal!
+  "Scrolls the highlighted element into its list's view, smoothly, to the
+   middle when it is out of sight or nearer its edge than
+   comfortable-margin: the person sees where they are going and what comes
+   next, with a pad as with keys."
+  [^js el]
+  (let [r    (.getBoundingClientRect el)
+        area (scrolling-area el)
+        c    (if area
+               (.getBoundingClientRect area)
+               #js {:top 0 :bottom js/innerHeight :left 0 :right js/innerWidth})
+        m    comfortable-margin]
+    (when (or (< (.-top r) (+ (.-top c) m)) (> (.-bottom r) (- (.-bottom c) m))
+              (< (.-left r) (.-left c)) (> (.-right r) (.-right c)))
+      (.scrollIntoView el #js {:block "center" :inline "nearest" :behavior "smooth"}))))
+
 (defn- focus! [^js el]
   (.focus el #js {:preventScroll true})
   (when (identical? el js/document.activeElement)
-    (.scrollIntoView el #js {:block "nearest" :inline "nearest"})
+    (reveal! el)
     true))
 
 (defn- scroll-on!
