@@ -107,7 +107,19 @@
    grids, a canvas, and what the app marks. Not a closed select: the
    arrows would open it or change its value; the arrows move past it, and
    Space or Enter (a pad's press) opens it."
-  "textarea, input[type=range], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+  "textarea, [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+
+(def ^:private slider "input[type=range], [role=slider]")
+
+(defn- slider-arrows
+  "A slider keeps the two arrows along it, to step its value: ← → when it
+   lies flat, ↑ ↓ when it stands (aria-orientation vertical, or taller
+   than wide); the other two leave it."
+  [^js el]
+  (let [r (.getBoundingClientRect el)]
+    (if (or (= "vertical" (.getAttribute el "aria-orientation")) (> (.-height r) (.-width r)))
+      #{:up :down}
+      #{:left :right})))
 
 (def ^:private owns-side-arrows
   "What keeps ← and → for its cursor: a one-line text field. ↑ and ↓
@@ -198,6 +210,7 @@
   (let [el (highlighted)]
     (cond
       (nil? el)                         #{}
+      (.matches el slider)              (slider-arrows el)
       (.closest el owns-all-arrows)     #{:up :down :left :right}
       (.matches el owns-side-arrows)    (caret-sides el)
       :else                             #{})))
@@ -271,7 +284,7 @@
       (.scrollBy list 0 (if (= dir :down) 120 -120)))))
 
 (defn- step-slider! [^js el dir]
-  (if (= dir :right) (.stepUp el) (.stepDown el))
+  (if (#{:right :up} dir) (.stepUp el) (.stepDown el))
   (.dispatchEvent el (js/Event. "input" #js {:bubbles true}))
   (.dispatchEvent el (js/Event. "change" #js {:bubbles true})))
 
@@ -307,7 +320,7 @@
   (let [current (highlighted)
         all     (vec (candidates))]
     (cond
-      (and current (= "range" (.-type current)) (#{:left :right} dir) (= :gamepad device))
+      (and current (= "range" (.-type current)) (contains? (slider-arrows current) dir) (= :gamepad device))
       (step-slider! current dir)
 
       ;; inside a zone, by position; at its edge, out to the neighbouring
