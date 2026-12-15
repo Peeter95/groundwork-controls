@@ -48,14 +48,25 @@
                (case dir :right (> tl ax) :left (< tr ax) :down (> tt ay) :up (< tb ay)))
       (+ (max 0 edge) (* 2 side) (* 0.1 along)))))
 
+(defn- in-line?
+  "Does to share from's row (moving left or right) or column (up or
+   down)?"
+  [dir {fl :left ft :top fw :width fh :height} {tl :left tt :top tw :width th :height}]
+  (if (#{:left :right} dir)
+    (zero? (gap ft (+ ft fh) tt (+ tt th)))
+    (zero? (gap fl (+ fl fw) tl (+ tl tw)))))
+
 (defn rank
-  "The indexes of the rectangles in direction dir from from, nearest
-   first."
+  "The indexes of the rectangles in direction dir from from: those in
+   from's row (or column) first, however far, then the others; nearest
+   first in each. A button across the screen in the same row wins over a
+   nearer one in the row above (a panel's ✕ → the page's ⋮, not the
+   header)."
   [dir from rects]
-  (->> (map-indexed (fn [i r] [(score dir from r) i]) rects)
+  (->> (map-indexed (fn [i r] [(score dir from r) (if (in-line? dir from r) 0 1) i]) rects)
        (filter first)
-       (sort-by first)
-       (mapv second)))
+       (sort-by (fn [[s line _]] [line s]))
+       (mapv #(nth % 2))))
 
 (defn nearest
   "The index of the rectangle whose centre is nearest from's: where a

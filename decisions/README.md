@@ -6,3 +6,4 @@ One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decisio
 
 - [groundwork-controls is its own library: every device's shortcuts in one list](2026-12-15-groundwork-controls-is-its-own-library.md) (v0.1.0)
 - [One thing, many keys; navigation is declared in the same list](2026-12-15-one-thing-many-keys-and-navigation-is-declared.md) (v0.1.2)
+- [A button in the same row comes first](2026-12-15-a-button-in-the-same-row-comes-first.md) (v0.1.3)

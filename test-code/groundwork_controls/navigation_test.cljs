@@ -21,8 +21,13 @@
 
 (deftest the-nearest-in-the-direction
   (is (= [2 4 3] (navigation/rank :right here page)) "the same row first, then further along it, then well off to the side")
-  (is (= [2 3 4] (navigation/rank :right here (assoc page 3 (box 300 300))))
-      "a near button a little off the row comes before a far one in it")
+  (is (= [2 4 3] (navigation/rank :right here (assoc page 3 (box 300 300))))
+      "a button in the row, however far, before a near one off it")
+  (testing "a panel's ✕ → the page's ⋮ in the same row, not the header above (Iron Rainbow's customizer)"
+    (let [close {:left 704 :top 81 :width 24 :height 24}
+          header-zip {:left 807 :top 22 :width 85 :height 27}
+          more {:left 1377 :top 72 :width 38 :height 38}]
+      (is (= [1 0] (navigation/rank :right close [header-zip more])))))
   (is (= [0] (navigation/rank :up here page)))
   (is (= [1 3] (navigation/rank :down here page)) "below in the same column before one off to the side")
   (is (= [] (navigation/rank :left here page)) "nothing behind")
