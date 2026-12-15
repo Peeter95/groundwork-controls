@@ -41,9 +41,9 @@
                                                  :navigation     {:keyboard? true :gamepad? true}
                                                  :gamepad        {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}}]))
 
-(defn- key! [text & {:keys [typing? owns-arrows? repeat?]}]
+(defn- key! [text & {:keys [typing? owned repeat?]}]
   (rf/dispatch-sync [:groundwork-controls/-key-down {:keys (shortcuts/parse-keys text) :repeat? (boolean repeat?)
-                                                     :typing? (boolean typing?) :owns-arrows? (boolean owns-arrows?)
+                                                     :typing? (boolean typing?) :owned (or owned #{})
                                                      :event nil}]))
 
 (defn- button! [button family] (rf/dispatch-sync [:groundwork-controls/-button-down button family]))
@@ -107,11 +107,14 @@
   (start! flex-and-labs :flex/orders :other)
   (key! "ArrowDown")
   (key! "ArrowDown" :repeat? true)
-  (key! "ArrowLeft" :typing? true)
-  (key! "ArrowLeft" :owns-arrows? true)
+  (key! "ArrowLeft" :owned #{:up :down :left :right})
+  (key! "ArrowLeft" :typing? true :owned #{:left :right})
   (key! "Shift+ArrowLeft")
   (is (= [[:move :down :keyboard] [:move :down :keyboard]] @navigated)
-      "held, it moves on; a field, a list box or Shift keeps the arrow"))
+      "held, it moves on; a list box, a field's cursor or Shift keeps the arrow")
+  (reset! navigated [])
+  (key! "ArrowDown" :typing? true :owned #{:left :right})
+  (is (= [[:move :down :keyboard]] @navigated) "↓ leaves a one-line field: the highlight is never stuck in one"))
 
 (deftest a-hold-is-told-down-and-up
   (async done

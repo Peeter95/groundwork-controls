@@ -42,7 +42,7 @@
 
 (rf/reg-event-fx :groundwork-controls/-key-down
                  ;; a key held down repeats: the highlight moves on, a shortcut runs once
-                 (fn [{:keys [db]} [_ {:keys [keys repeat? typing? owns-arrows? event]}]]
+                 (fn [{:keys [db]} [_ {:keys [keys repeat? typing? owned event]}]]
                    (let [started (get-in db [:groundwork-controls :started])
                          db      (use-device db {:kind :keyboard})]
                      (if-let [shortcut (shortcuts/find-by-keys (:shortcuts started) (page-name db) keys typing?)]
@@ -50,8 +50,9 @@
                          {:db db :fx [[:groundwork-controls/-prevent-default event]]}
                          (run-shortcut db shortcut [:key (:key keys)] event))
                        (let [dir (arrow-directions (:key keys))]
+                         ;; typing in a one-line field: ← → move its cursor, ↑ ↓ leave it
                          (if (and dir (get-in started [:navigation :keyboard?])
-                                  (not typing?) (not owns-arrows?)
+                                  (not (contains? owned dir))
                                   (not (:mod keys)) (not (:alt keys)) (not (:shift keys)))
                            {:db db :fx [[:groundwork-controls/-prevent-default event]
                                         [:groundwork-controls/-navigate [:move dir :keyboard]]]}

@@ -39,9 +39,10 @@
    While a key goes into a field only shortcuts with Mod or Alt run. The
    highlight is the browser's focus; while keys or a pad move it, <html>
    carries data-controls-device=\"keyboard\" or \"gamepad\" for the app's
-   focus ring. An element that keeps its own arrows (a field, a select,
-   a slider, a list box, a menu, a grid, a canvas, [data-controls-own-arrows])
-   keeps them. [data-controls-start] marks where a first move starts."
+   focus ring. An element that keeps its own arrows (a multi-line field,
+   a select, a slider, a list box, a menu, a grid, a canvas,
+   [data-controls-own-arrows]) keeps them; a one-line text field keeps ←
+   and → for its cursor, and ↑ ↓ leave it. [data-controls-start] marks where a first move starts."
   (:require
    [groundwork-controls.events]
    [groundwork-controls.settings :as settings]

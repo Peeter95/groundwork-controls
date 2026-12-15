@@ -98,7 +98,7 @@
                                                               {:keys         (shortcuts/pressed e platform)
                                                                :repeat?      (.-repeat e)
                                                                :typing?      (typing? e)
-                                                               :owns-arrows? (navigation/owns-arrows?)
+                                                               :owned        (navigation/owned-directions)
                                                                :event        e}]))
                     "keyup"              (fn [^js e] (rf/dispatch-sync [:groundwork-controls/-key-up (shortcuts/typed-key e)]))
                     "blur"               (fn [_] (rf/dispatch-sync [:groundwork-controls/-let-go-of-everything]))

@@ -10,8 +10,9 @@
    Only what the browser can focus takes part (a button, a link, a field,
    [tabindex]), shown, not covered, not inert. While a dialog is open
    only its buttons do. An element that owns its arrows keeps them: a
-   field, a select, a slider, a list box, a menu, a grid, a canvas, and
-   anything inside [data-controls-own-arrows].
+   multi-line field, a select, a slider, a list box, a menu, a grid, a
+   canvas, and anything inside [data-controls-own-arrows]; a one-line text
+   field keeps ← and → for its cursor, and ↑ ↓ leave it.
 
    The highlight is the browser's focus. While it is moved by keys or a
    pad, <html> carries data-controls-device=\"keyboard\" or \"gamepad\",
@@ -70,8 +71,15 @@
 (def ^:private focusable
   "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [tabindex]:not([tabindex='-1'])")
 
-(def ^:private owns-arrows
-  "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+(def ^:private owns-all-arrows
+  "What keeps all four arrows: a multi-line field, a select, a slider,
+   lists and grids, a canvas, and what the app marks."
+  "textarea, select, input[type=range], input[type=number], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+
+(def ^:private owns-side-arrows
+  "What keeps ← and → only, for its cursor: a one-line text field. ↑ and
+   ↓ leave it, so a highlight that lands in one is never stuck."
+  "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=number])")
 
 (defn- rect [^js el]
   (let [r (.getBoundingClientRect el)]
@@ -114,10 +122,16 @@
   (let [a js/document.activeElement]
     (when (and a (not= a js/document.body)) a)))
 
-(defn owns-arrows?
-  "Does the focused element keep the arrow keys for itself?"
+(defn owned-directions
+  "The arrows the focused element keeps for itself: all four, ← and →
+   (a one-line text field), or none."
   []
-  (boolean (some-> (highlighted) (.closest owns-arrows))))
+  (let [el (highlighted)]
+    (cond
+      (nil? el)                         #{}
+      (.closest el owns-all-arrows)     #{:up :down :left :right}
+      (.matches el owns-side-arrows)    #{:left :right}
+      :else                             #{})))
 
 (defn- show-device! [device]
   (if device
