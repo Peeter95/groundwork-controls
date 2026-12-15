@@ -17,5 +17,5 @@
 
 (deftest the-event-and-subscription-names
   (is (= #{:groundwork-controls/start} (public-names :event)))
-  (is (= #{:groundwork-controls/device :groundwork-controls/shortcuts-of-page :groundwork-controls/keys-of}
+  (is (= #{:groundwork-controls/device :groundwork-controls/shortcuts-of-page :groundwork-controls/navigation :groundwork-controls/keys-of}
          (public-names :sub))))

@@ -11,13 +11,20 @@
 (def ^:private event-shape
   [:and vector? [:fn {:error/message "should be a re-frame event, [:its/name …]"} #(keyword? (first %))]])
 
+(def ^:private keys-shape
+  "A thing's keys on each device, every one it has: {:keyboard [\"Mod+S\"
+   \"Mod+K\"] :gamepad [:north]}, [] for none."
+  [:map {:closed true}
+   [:keyboard [:vector :string]]
+   [:gamepad [:vector :keyword]]])
+
 (def shortcut-shape
   "One shortcut, every key written out:
    :id: its name, :flex/search.
-   :keys: {:keyboard keys-or-nil :gamepad button-or-nil}, at least one:
-   keyboard keys as text (\"Mod+K\", \"Shift+P\", \"?\"; Mod is Cmd on a
-   Mac, Ctrl elsewhere), a gamepad button by where it sits (:south,
-   :right-bumper, :menu …, groundwork-controls.shortcuts/buttons).
+   :keys: every key and button that does it, keys-shape: keyboard keys
+   as text (\"Mod+K\", \"Shift+P\", \"?\"; Mod is Cmd on a Mac, Ctrl
+   elsewhere), gamepad buttons by where they sit (:south, :right-bumper,
+   :menu …, groundwork-controls.shortcuts/buttons); at least one.
    :event: the event a press dispatches, or nil for a :hold.
    :hold: the event dispatched with true when the key or button goes
    down and false when it comes up (or the window loses focus), or nil
@@ -29,9 +36,7 @@
    :text: the text key of what it does."
   [:map {:closed true}
    [:id :qualified-keyword]
-   [:keys [:map {:closed true}
-           [:keyboard [:maybe :string]]
-           [:gamepad [:maybe :keyword]]]]
+   [:keys keys-shape]
    [:event [:maybe event-shape]]
    [:hold [:maybe event-shape]]
    [:where [:or [:= :everywhere]
@@ -40,27 +45,35 @@
    [:group :qualified-keyword]
    [:text :qualified-keyword]])
 
+(def navigation-shape
+  "Navigation's keys and buttons, keys-shape for each action, every action
+   written out ([] for one a device doesn't do): :up :down :left :right
+   move the highlight by position; :next :previous go through the page's
+   order; :press presses it; :back closes what is open or lets go. A
+   keyboard key the browser already does the action with (Tab, Shift+Tab,
+   Enter, Space, Escape) is declared here and left to the browser."
+  (into [:map {:closed true}] (for [action shortcuts/navigation-actions] [action keys-shape])))
+
 (def settings-shape
   ":groundwork-controls/start's settings, every key required:
    :shortcuts: every shortcut (shortcut-shape), [] for none, checked
-   together (groundwork-controls.shortcuts/find-problems).
+   together with navigation (groundwork-controls.shortcuts/find-problems).
+   :navigation: navigation-shape: which keys and buttons move, step,
+   press and go back.
    :platform: :mac or :other: which key Mod is (Cmd or Ctrl) and how
    keys are shown; groundwork-controls.api/find-platform reads the
    browser's.
    :find-page-name: (fn [db]) -> the name of the page shown, or nil: where
    a shortcut works is read by it (groundwork's: groundwork-screens's
    page).
-   :navigation: {:keyboard? :gamepad?}: whether the arrow keys, and the
-   pad's d-pad, left stick, :south and :east, move and press the
-   highlight (groundwork-controls.navigation).
    :gamepad: nil for no pads, or {:deadzone :first-repeat-ms :repeat-ms}:
    how far the left stick tilts before it counts as the d-pad (0 to 1),
    and how soon a held direction moves again, the first time and then."
   [:map {:closed true}
    [:shortcuts [:vector shortcut-shape]]
+   [:navigation navigation-shape]
    [:platform [:enum :mac :other]]
    [:find-page-name fn?]
-   [:navigation [:map {:closed true} [:keyboard? :boolean] [:gamepad? :boolean]]]
    [:gamepad [:maybe [:map {:closed true}
                       [:deadzone [:double {:min 0.0 :max 1.0}]]
                       [:first-repeat-ms [:int {:min 0}]]

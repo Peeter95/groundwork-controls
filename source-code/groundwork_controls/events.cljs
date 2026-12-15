@@ -4,17 +4,24 @@
    (:started), the device used last (:device) and the holds held now
    (:held).
 
-   A keyboard key, then a gamepad button: the page's shortcut for it,
-   if there is one, dispatches its event (a :hold, its event with true,
-   and with false when let go); else, when navigation has that device,
-   an arrow, the d-pad or the left stick moves the highlight, the pad's
-   :south presses it and :east goes back (groundwork-controls.navigation)."
+   A keyboard key, then a gamepad button: the page's shortcut for it, if
+   there is one, dispatches its event (a :hold, its event with true, and
+   with false when let go); else navigation's action for it moves the
+   highlight (:up :down :left :right), goes to the next or the one before
+   in the page's order (:next :previous), presses it (:press) or goes back
+   (:back) (groundwork-controls.navigation). A keyboard key the browser
+   already does that action with (Tab, Shift+Tab, Enter, Space, Escape) is
+   left to the browser: declared and listed, never done twice."
   (:require
    [groundwork-controls.navigation :as navigation]
    [groundwork-controls.shortcuts :as shortcuts]
    [re-frame.core :as rf]))
 
-(def ^:private arrow-directions {"arrowup" :up "arrowdown" :down "arrowleft" :left "arrowright" :right})
+(def ^:private directions #{:up :down :left :right})
+
+(def ^:private arrow-keys
+  {(shortcuts/parse-keys "ArrowUp") :up (shortcuts/parse-keys "ArrowDown") :down
+   (shortcuts/parse-keys "ArrowLeft") :left (shortcuts/parse-keys "ArrowRight") :right})
 
 (defn- page-name [db]
   ((get-in db [:groundwork-controls :started :find-page-name]) db))
@@ -22,11 +29,15 @@
 (rf/reg-fx :groundwork-controls/-prevent-default (fn [^js e] (when e (.preventDefault e))))
 
 (rf/reg-fx :groundwork-controls/-navigate
-           (fn [[action dir device]]
+           (fn [[action device]]
              (case action
-               :move  (navigation/move! dir device)
-               :press (navigation/press!)
-               :back  (navigation/back!))))
+               (:up :down :left :right) (navigation/move! action device)
+               :next                    (navigation/step! 1 device)
+               :previous                (navigation/step! -1 device)
+               :press                   (navigation/press!)
+               :back                    (navigation/back!)
+               ;; the browser does it; the focus ring shows it
+               :shown                   (navigation/show-device! device))))
 
 (defn- use-device [db device]
   (cond-> db (not= device (get-in db [:groundwork-controls :device])) (assoc-in [:groundwork-controls :device] device)))
@@ -40,6 +51,23 @@
     {:db db
      :fx [[:groundwork-controls/-prevent-default e] [:dispatch event]]}))
 
+(defn- keyboard-action
+  "The navigation action a keyboard key does now, or nil: a direction the
+   focused element doesn't keep (while typing only the arrows, and only
+   where the cursor can't move on), an action the browser does with that
+   key (marked :shown: the browser moves, the ring shows), any other
+   action only out of a field."
+  [navigation keys typing? owned]
+  (when-let [action (shortcuts/find-action navigation :keyboard keys)]
+    (let [text (some #(when (= keys (shortcuts/parse-keys %)) %) (get-in navigation [action :keyboard]))]
+      (cond
+        (shortcuts/browsers-own-action? action text) :shown
+        (directions action)                          (when (and (not (contains? owned action))
+                                                                (or (not typing?) (= action (arrow-keys keys))))
+                                                        action)
+        typing?                                      nil
+        :else                                        action))))
+
 (rf/reg-event-fx :groundwork-controls/-key-down
                  ;; a key held down repeats: the highlight moves on, a shortcut runs once
                  (fn [{:keys [db]} [_ {:keys [keys repeat? typing? owned event]}]]
@@ -49,24 +77,19 @@
                        (if repeat?
                          {:db db :fx [[:groundwork-controls/-prevent-default event]]}
                          (run-shortcut db shortcut [:key (:key keys)] event))
-                       (let [dir (arrow-directions (:key keys))]
-                         ;; typing in a one-line field: ← → move its cursor, ↑ ↓ leave it
-                         (if (and dir (get-in started [:navigation :keyboard?])
-                                  (not (contains? owned dir))
-                                  (not (:mod keys)) (not (:alt keys)) (not (:shift keys)))
-                           {:db db :fx [[:groundwork-controls/-prevent-default event]
-                                        [:groundwork-controls/-navigate [:move dir :keyboard]]]}
-                           {:db db}))))))
+                       (let [action (keyboard-action (:navigation started) keys typing? owned)]
+                         (cond
+                           (nil? action)    {:db db}
+                           (= :shown action) {:db db :fx [[:groundwork-controls/-navigate [:shown :keyboard]]]}
+                           :else            {:db db :fx [[:groundwork-controls/-prevent-default event]
+                                                         [:groundwork-controls/-navigate [action :keyboard]]]}))))))
 
 (rf/reg-event-fx :groundwork-controls/-button-down
                  (fn [{:keys [db]} [_ button family]]
                    (let [started (get-in db [:groundwork-controls :started])
                          db      (use-device db {:kind :gamepad :family family})]
-                     (if (and (get-in started [:navigation :gamepad?]) (contains? shortcuts/navigation-buttons button))
-                       {:db db :fx [[:groundwork-controls/-navigate (case button
-                                                                      :south [:press]
-                                                                      :east  [:back]
-                                                                      [:move button :gamepad])]]}
+                     (if-let [action (shortcuts/find-action (:navigation started) :gamepad button)]
+                       {:db db :fx [[:groundwork-controls/-navigate [action :gamepad]]]}
                        (if-let [shortcut (shortcuts/find-by-button (:shortcuts started) (page-name db) button)]
                          (run-shortcut db shortcut [:button button] nil)
                          {:db db})))))
@@ -92,13 +115,12 @@
 ;; ─── the lists ───────────────────────────────────────────────────────────────
 
 (defn- shown
-  "A shortcut with its keys as each device shows them: :keyboard-shown
-   (\"⌘K\", \"Ctrl+K\") and :gamepad-shown (the pad in use's label, an
-   Xbox pad's when none is), each nil without keys for that device."
-  [{{:keys [keyboard gamepad]} :keys :as shortcut} platform family]
-  (assoc shortcut
-         :keyboard-shown (some-> keyboard (shortcuts/show-keys platform))
-         :gamepad-shown  (some-> gamepad (shortcuts/show-button (or family :xbox)))))
+  "Keys and buttons as each device shows them: {:keyboard-shown [\"⌘K\"
+   \"Ctrl+J\" …] :gamepad-shown [\"△\" …]}, the pad in use's labels (an
+   Xbox pad's when none is), [] where there are none."
+  [{:keys [keyboard gamepad]} platform family]
+  {:keyboard-shown (mapv #(shortcuts/show-keys % platform) keyboard)
+   :gamepad-shown  (mapv #(shortcuts/show-button % (or family :xbox)) gamepad)})
 
 (rf/reg-sub :groundwork-controls/device
             (fn [db _] (get-in db [:groundwork-controls :device])))
@@ -108,16 +130,22 @@
               (let [{:keys [started device]} (:groundwork-controls db)
                     page (when started (page-name db))]
                 (into [] (comp (filter #(shortcuts/applies? % page))
-                               (map #(shown % (:platform started) (:family device))))
+                               (map #(merge % (shown (:keys %) (:platform started) (:family device)))))
                       (:shortcuts started)))))
+
+(rf/reg-sub :groundwork-controls/navigation
+            (fn [db _]
+              (let [{:keys [started device]} (:groundwork-controls db)]
+                (into {} (for [action shortcuts/navigation-actions]
+                           [action (shown (get-in started [:navigation action]) (:platform started) (:family device))])))))
 
 (rf/reg-sub :groundwork-controls/keys-of
             (fn [db [_ id]]
               (let [{:keys [started device]} (:groundwork-controls db)
                     page (when started (page-name db))]
                 (some #(when (and (= id (:id %)) (shortcuts/applies? % page))
-                         (let [s (shown % (:platform started) (:family device))]
+                         (let [{:keys [keyboard-shown gamepad-shown]} (shown (:keys %) (:platform started) (:family device))]
                            (if (= :gamepad (:kind device))
-                             (or (:gamepad-shown s) (:keyboard-shown s))
-                             (or (:keyboard-shown s) (:gamepad-shown s)))))
+                             (or (first gamepad-shown) (first keyboard-shown))
+                             (or (first keyboard-shown) (first gamepad-shown)))))
                       (:shortcuts started)))))

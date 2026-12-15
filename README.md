@@ -12,8 +12,8 @@ io.github.p4ulcristian/groundwork-controls {:git/tag "v0.1.1" :git/sha "29f27d8"
 
 ```clojure
 {:id    :flex/search                               ; its name
- :keys  {:keyboard "Mod+S"                         ; Mod is Cmd on a Mac, Ctrl elsewhere; nil for none
-         :gamepad  :north}                         ; a button by where it sits; nil for none
+ :keys  {:keyboard ["Mod+S" "Mod+K"]               ; every key that does it; Mod is Cmd on a Mac, Ctrl elsewhere
+         :gamepad  [:north]}                       ; every button, by where it sits; [] for none
  :event [:flex.spotlight/toggle]                   ; dispatched once per press
  :hold  nil                                        ; or the event told true down and false up (instead of :event)
  :where :flex                                      ; :everywhere, an area (the namespace of page names) or #{page names}
@@ -23,12 +23,30 @@ io.github.p4ulcristian/groundwork-controls {:git/tag "v0.1.1" :git/sha "29f27d8"
 
 Keyboard keys are text, modifiers then the key: `"Mod+K"`, `"Shift+P"`, `"?"`, `"F"`. A letter matches whatever its case; a symbol (`?`, `/`) is the character typed, so its Shift is neither written nor compared. Gamepad buttons are named by **where they sit** on the standard layout every browser gives every pad, so one binding works on every pad: `:south :east :west :north :left-bumper :right-bumper :left-trigger :right-trigger :view :menu :left-stick :right-stick :up :down :left :right :home`.
 
+## Navigation is declared too
+
+What moves the highlight is in the same list, every action written out, so nothing works by accident:
+
+```clojure
+{:up       {:keyboard ["ArrowUp"]        :gamepad [:up]}      ; by position on the screen
+ :down     {:keyboard ["ArrowDown"]      :gamepad [:down]}
+ :left     {:keyboard ["ArrowLeft"]      :gamepad [:left]}
+ :right    {:keyboard ["ArrowRight"]     :gamepad [:right]}
+ :next     {:keyboard ["Tab"]            :gamepad []}         ; the page's order
+ :previous {:keyboard ["Shift+Tab"]      :gamepad []}
+ :press    {:keyboard ["Enter" "Space"]  :gamepad [:south]}
+ :back     {:keyboard ["Escape"]         :gamepad [:east]}}
+```
+
+A keyboard key the browser already does the action with (Tab, Shift+Tab, Enter, Space, Escape) is declared, listed and checked like any other, and left to the browser; any other key or button bound to an action is groundwork-controls's. A shortcut can't take a key or button navigation has, and the other way round.
+
 ## The api
 
 | name | does |
 |---|---|
-| `[:groundwork-controls/start settings]` | every setting required (`settings-shape`): `:shortcuts` (`[]` for none), `:platform` (`(controls/find-platform)`: `:mac` or `:other`), `:find-page-name` (`(fn [db])` -> the page shown's name, or nil), `:navigation` `{:keyboard? :gamepad?}`, `:gamepad` (nil for no pads, or `{:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}`). Checked first, the shortcuts together: refused with every problem (`:groundwork-controls/bad-settings`) for keys that are no keys, a button no pad has, one id twice, a shortcut with neither device, an event and a hold both or neither, a key the browser keeps (`Mod+W`, `Mod+T` …), the arrows while navigation has the keyboard, the d-pad, `:south` or `:east` while it has pads, two shortcuts on the same keys or button that can work on one page. A second start replaces the first, its listeners, and lets go of its holds. |
-| `[:groundwork-controls/shortcuts-of-page]` (sub) | the page's shortcuts in their order, each with `:keyboard-shown` (`"⌘S"`, `"Ctrl+S"`) and `:gamepad-shown` (the pad in use's label, an Xbox pad's when none is), nil without keys for that device: what a `?` sheet draws |
+| `[:groundwork-controls/start settings]` | every setting required (`settings-shape`): `:shortcuts` (`[]` for none), `:navigation` (above), `:platform` (`(controls/find-platform)`: `:mac` or `:other`), `:find-page-name` (`(fn [db])` -> the page shown's name, or nil), `:gamepad` (nil for no pads, or `{:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}`). Checked first, the shortcuts together: refused with every problem (`:groundwork-controls/bad-settings`) for keys that are no keys, a button no pad has, one id twice, a shortcut with no keys, an event and a hold both or neither, a key the browser keeps (`Mod+W`, `Mod+T` …), one key or button bound twice where both work (shortcuts and navigation together; navigation works everywhere). A second start replaces the first, its listeners, and lets go of its holds. |
+| `[:groundwork-controls/shortcuts-of-page]` (sub) | the page's shortcuts in their order, each with `:keyboard-shown` (`["⌘S" "⌘K"]`, `["Ctrl+S" "Ctrl+K"]`) and `:gamepad-shown` (the pad in use's labels, an Xbox pad's when none is), `[]` without keys for that device: what a `?` sheet draws |
+| `[:groundwork-controls/navigation]` (sub) | navigation's keys the same way, by action: `{:next {:keyboard-shown ["Tab"] :gamepad-shown []} …}`: the sheet's moving-around rows |
 | `[:groundwork-controls/keys-of id]` (sub) | one shortcut's keys as shown for the device used last (the pad's while a pad is used), nil where it doesn't work: a hint beside a button |
 | `[:groundwork-controls/device]` (sub) | nil, `{:kind :keyboard}` or `{:kind :gamepad :family :xbox}` (`:playstation`, `:switch`): the device used last |
 | `show-keys`, `show-button` | `(controls/show-keys "Mod+Shift+K" :mac)` -> `"⇧⌘K"`; `(controls/show-button :south :playstation)` -> `"✕"` |
@@ -38,7 +56,7 @@ Keyboard keys are text, modifiers then the key: `"Mod+K"`, `"Shift+P"`, `"?"`, `
 
 - A press dispatches its shortcut's `:event` once (a key held down doesn't repeat it) and prevents the browser's own action. A `:hold` is told `true` when the key or button goes down and `false` when it comes up, or when the window loses focus while it is held.
 - While a key goes into a field (an input, a textarea, a select, an editable element) only a shortcut with Mod or Alt runs: a plain `?` is text there.
-- **The highlight** is the browser's focus, moved by where things are on the screen, not by tab order: the nearest button in the direction, one in the same row or column before one off to the side. A panel that disappears or content that changes needs no wiring: the next move starts at the button nearest to where the highlight was, else at `[data-controls-start]`, else at the first. While a dialog is open only its buttons count. With `:navigation {:keyboard? true}` the arrows move it (held, it moves on) and the browser's own Enter, Space and Escape press and close; with `{:gamepad? true}` the d-pad and the left stick move it, `:south` presses, `:east` goes back (closes the dialog). An element that keeps its own arrows keeps them: a multi-line field, a select, a slider, a list box, a menu, a grid, a canvas, anything inside `[data-controls-own-arrows]`; a one-line text field keeps ← and → for its cursor, and ↑ ↓ leave it, so a highlight that lands in one is never stuck.
+- **The highlight** is the browser's focus, moved by where things are on the screen, not by tab order: the nearest button in the direction, one in the same row or column before one off to the side. A panel that disappears or content that changes needs no wiring: the next move starts at the button nearest to where the highlight was, else at `[data-controls-start]`, else at the first. While a dialog is open only its buttons count. The keys and buttons bound to `:up :down :left :right` move it (held, they move on; the left stick counts as the d-pad); `:next :previous` go through the page's order; `:press` presses it; `:back` closes the open dialog, else lets go. An element that keeps its own arrows keeps them: a multi-line field, a select, a slider, a list box, a menu, a grid, a canvas, anything inside `[data-controls-own-arrows]`; a one-line text field keeps ← and → while its cursor can still move that way: ↑ ↓, ← at its start and → at its end leave it, so a highlight that lands in one is never stuck, in a column or in a row. Tab always leaves.
 - While keys or a pad move the highlight, `<html>` carries `data-controls-device="keyboard"` or `"gamepad"`; a pointer clears it. The focus ring is the app's stylesheet's: `[data-controls-device] :focus { … }`.
 
 ## Tests

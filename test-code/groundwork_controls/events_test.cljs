@@ -8,6 +8,7 @@
    [cljs.test :refer [async deftest is testing]]
    [groundwork-controls.api]
    [groundwork-controls.shortcuts :as shortcuts]
+   [groundwork-controls.shortcuts-test :refer [navigation-on]]
    [re-frame.core :as rf]
    [re-frame.db :as rf-db]))
 
@@ -25,7 +26,8 @@
 (rf/reg-fx :groundwork-controls/-listen (fn [_]))
 
 (defn- shortcut [id keyboard gamepad where & {:keys [hold]}]
-  {:id id :keys {:keyboard keyboard :gamepad gamepad}
+  {:id id :keys {:keyboard (if (some? keyboard) (if (string? keyboard) [keyboard] (vec keyboard)) [])
+                 :gamepad  (if (some? gamepad) (if (keyword? gamepad) [gamepad] (vec gamepad)) [])}
    :event (when-not hold [:controls-test/heard id]) :hold (when hold [:controls-test/heard id])
    :where where :group :shortcuts/general :text (keyword "shortcuts" (name id))})
 
@@ -38,7 +40,7 @@
   (rf/dispatch-sync [:groundwork-controls/start {:shortcuts      shortcuts
                                                  :platform       platform
                                                  :find-page-name (fn [db] (:page db))
-                                                 :navigation     {:keyboard? true :gamepad? true}
+                                                 :navigation     navigation-on
                                                  :gamepad        {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}}]))
 
 (defn- key! [text & {:keys [typing? owned repeat?]}]
@@ -68,6 +70,9 @@
   (let [{:keys [type errors]} (thrown-data #(rf/dispatch-sync [:groundwork-controls/start {:shortcuts []}]))]
     (is (= :groundwork-controls/bad-settings type))
     (is (= #{:platform :find-page-name :navigation :gamepad} (set (keys errors)))))
+  (let [{:keys [type errors]} (thrown-data #(start! [(shortcut :a/tab "Tab" nil :everywhere)] nil :mac))]
+    (is (= :groundwork-controls/bad-settings type) "a shortcut on navigation's Tab")
+    (is (contains? (:shortcuts errors) :clashes)))
   (let [{:keys [type errors]} (thrown-data #(start! [(shortcut :a/one "?" nil :everywhere) (shortcut :a/two "?" nil :a)] nil :mac))]
     (is (= :groundwork-controls/bad-settings type))
     (is (contains? (:shortcuts errors) :clashes))))
@@ -101,7 +106,7 @@
              (is (= {:kind :gamepad :family :playstation} @(rf/subscribe [:groundwork-controls/device])))
              (button! :right :playstation) (button! :south :playstation) (button! :east :playstation))
            (fn []
-             (is (= [[:move :right :gamepad] [:press] [:back]] @navigated) "the d-pad moves, :south presses, :east goes back")))))
+             (is (= [[:right :gamepad] [:press :gamepad] [:back :gamepad]] @navigated) "the d-pad moves, :south presses, :east goes back")))))
 
 (deftest the-arrows-move-the-highlight-unless-something-keeps-them
   (start! flex-and-labs :flex/orders :other)
@@ -110,11 +115,27 @@
   (key! "ArrowLeft" :owned #{:up :down :left :right})
   (key! "ArrowLeft" :typing? true :owned #{:left :right})
   (key! "Shift+ArrowLeft")
-  (is (= [[:move :down :keyboard] [:move :down :keyboard]] @navigated)
+  (is (= [[:down :keyboard] [:down :keyboard]] @navigated)
       "held, it moves on; a list box, a field's cursor or Shift keeps the arrow")
   (reset! navigated [])
   (key! "ArrowDown" :typing? true :owned #{:left :right})
-  (is (= [[:move :down :keyboard]] @navigated) "↓ leaves a one-line field: the highlight is never stuck in one"))
+  (key! "ArrowRight" :typing? true :owned #{:left})
+  (is (= [[:down :keyboard] [:right :keyboard]] @navigated)
+      "↓ leaves a one-line field, and → once its cursor is at the end: never stuck, in a column or a row"))
+
+(deftest tab-is-declared-and-left-to-the-browser
+  (start! flex-and-labs :flex/orders :other)
+  (key! "Tab")
+  (key! "Shift+Tab" :typing? true)
+  (key! "Enter")
+  (is (= [[:shown :keyboard] [:shown :keyboard] [:shown :keyboard]] @navigated)
+      "the browser moves and presses; only the focus ring is told")
+  (testing "a pad's button for next moves in the page's order itself"
+    (reset! navigated [])
+    (start! flex-and-labs :flex/orders :other)
+    (swap! rf-db/app-db assoc-in [:groundwork-controls :started :navigation :next :gamepad] [:right-bumper])
+    (button! :right-bumper :xbox)
+    (is (= [[:next :gamepad]] @navigated))))
 
 (deftest a-hold-is-told-down-and-up
   (async done
@@ -137,12 +158,14 @@
 
 (deftest the-lists-read-the-same-shortcuts-for-the-device-in-use
   (start! flex-and-labs :flex/orders :mac)
-  (is (= [[:app/list "?" "View"] [:flex/search "⌘S" "Y"]]
+  (is (= [[:app/list ["?"] ["View"]] [:flex/search ["⌘S"] ["Y"]]]
          (map (juxt :id :keyboard-shown :gamepad-shown) @(rf/subscribe [:groundwork-controls/shortcuts-of-page]))))
+  (is (= {:keyboard-shown ["Tab"] :gamepad-shown []} (:next @(rf/subscribe [:groundwork-controls/navigation])))
+      "navigation's keys, listed like a shortcut's")
   (is (= "⌘S" @(rf/subscribe [:groundwork-controls/keys-of :flex/search])))
   (is (nil? @(rf/subscribe [:groundwork-controls/keys-of :labs/fullscreen])) "nothing where it doesn't work")
   (button! :south :playstation)
-  (is (= [[:app/list "?" "Create"] [:flex/search "⌘S" "△"]]
+  (is (= [[:app/list ["?"] ["Create"]] [:flex/search ["⌘S"] ["△"]]]
          (map (juxt :id :keyboard-shown :gamepad-shown) @(rf/subscribe [:groundwork-controls/shortcuts-of-page])))
       "the pad in use labels them")
   (is (= "△" @(rf/subscribe [:groundwork-controls/keys-of :flex/search])) "a hint shows the pad's button while a pad is used"))

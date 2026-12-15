@@ -77,8 +77,9 @@
   "textarea, select, input[type=range], input[type=number], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
 
 (def ^:private owns-side-arrows
-  "What keeps ← and → only, for its cursor: a one-line text field. ↑ and
-   ↓ leave it, so a highlight that lands in one is never stuck."
+  "What keeps ← and → for its cursor: a one-line text field. ↑ and ↓
+   leave it, and ← at its start or → at its end does too, so a highlight
+   that lands in one is never stuck, in a column or in a row."
   "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=number])")
 
 (defn- rect [^js el]
@@ -122,18 +123,32 @@
   (let [a js/document.activeElement]
     (when (and a (not= a js/document.body)) a)))
 
+(defn- caret-sides
+  "The sides a one-line field's cursor can still move to: :left unless it
+   is at the start, :right unless it is at the end (a selection keeps
+   both: the arrow collapses it)."
+  [^js el]
+  (let [start (.-selectionStart el) end (.-selectionEnd el) n (count (str (.-value el)))]
+    (if (nil? start)
+      #{:left :right}
+      (cond-> #{}
+        (or (pos? start) (not= start end)) (conj :left)
+        (or (< end n) (not= start end))    (conj :right)))))
+
 (defn owned-directions
-  "The arrows the focused element keeps for itself: all four, ← and →
-   (a one-line text field), or none."
+  "The arrows the focused element keeps for itself: all four, the sides
+   its cursor can still move to (a one-line text field), or none."
   []
   (let [el (highlighted)]
     (cond
       (nil? el)                         #{}
       (.closest el owns-all-arrows)     #{:up :down :left :right}
-      (.matches el owns-side-arrows)    #{:left :right}
+      (.matches el owns-side-arrows)    (caret-sides el)
       :else                             #{})))
 
-(defn- show-device! [device]
+(defn show-device!
+  "<html>'s data-controls-device: the device moving the highlight, or nil."
+  [device]
   (if device
     (.setAttribute js/document.documentElement "data-controls-device" (name device))
     (.removeAttribute js/document.documentElement "data-controls-device")))
@@ -186,6 +201,19 @@
                       (some #(when (.matches ^js % "[data-controls-start], [data-controls-start] *") %) all)
                       (first all))]
         (when (focus! start) (reset! last-place (rect start)))))))
+
+(defn step!
+  "The next button in the page's order (d 1) or the one before (d -1),
+   inside an open dialog only, as device: Tab's order, for a pad's
+   button (the keyboard's Tab is the browser's own)."
+  [d device]
+  (show-device! device)
+  (let [all     (vec (candidates))
+        current (highlighted)
+        i       (some (fn [[i el]] (when (identical? el current) i)) (map-indexed vector all))
+        n       (count all)]
+    (when (pos? n)
+      (focus! (nth all (mod (if i (+ i d) (if (pos? d) 0 -1)) n))))))
 
 (defn press!
   "The highlighted button pressed, as a click."

@@ -156,70 +156,74 @@
   "Keyboard keys a page can't take: the browser or the system keeps them."
   #{"Mod+W" "Mod+T" "Mod+N" "Mod+Q" "Mod+Shift+T" "Mod+Shift+N" "Mod+Shift+W"})
 
-(def navigation-keys
-  "The keyboard keys moving the highlight takes (navigation's :keyboard?):
-   the arrows. Enter, Space and Escape stay the browser's own: they press
-   and close what is highlighted."
-  #{"ArrowUp" "ArrowDown" "ArrowLeft" "ArrowRight"})
+(def navigation-actions
+  "What moves the highlight: four directions, the next and the one before
+   in the page's order, pressing it, and back."
+  [:up :down :left :right :next :previous :press :back])
 
-(def navigation-buttons
-  "The gamepad buttons moving the highlight takes (navigation's
-   :gamepad?): the d-pad, :south (press) and :east (back)."
-  #{:up :down :left :right :south :east})
+(def browsers-actions
+  "Keyboard keys the browser already does a navigation action with: listed
+   and checked like any key, and left to the browser (it presses a
+   focused button with Enter or Space, moves through the page's order with
+   Tab, and what is open hears Escape)."
+  {:press    #{"Enter" "Space"}
+   :back     #{"Escape"}
+   :next     #{"Tab"}
+   :previous #{"Shift+Tab"}})
 
-(defn- clashes [shortcuts device parse]
-  (let [bound (for [s shortcuts :let [k (get-in s [:keys device])] :when (some? k)] [s (parse k)])]
-    (for [[i [a ka]] (map-indexed vector bound)
-          [b kb]     (drop (inc i) bound)
-          :when (and ka (= ka kb) (areas-meet? (:where a) (:where b)))]
-      (str (:id a) " and " (:id b) " are both " (get-in a [:keys device]) " where both work"))))
+(defn browsers-own-action?
+  "Is this keyboard key one the browser does this navigation action with?"
+  [action keys-text]
+  (let [parsed (parse-keys keys-text)]
+    (boolean (some #(= parsed (parse-keys %)) (get browsers-actions action)))))
+
+(defn- bindings
+  "Every binding, as [owner device key-or-button]: each shortcut's keys and
+   buttons, and navigation's, owned by [:navigation action]."
+  [shortcuts navigation]
+  (concat
+   (for [s shortcuts, device [:keyboard :gamepad], k (get-in s [:keys device])] [s device k])
+   (for [action navigation-actions, device [:keyboard :gamepad], k (get-in navigation [action device])]
+     [{:id [:navigation action] :where :everywhere} device k])))
+
+(defn- same-binding [device a b]
+  (if (= :keyboard device) (and (parse-keys a) (= (parse-keys a) (parse-keys b))) (= a b)))
 
 (defn find-problems
-  "Problems with the shortcuts, by kind, nil for none: keyboard keys that
-   are no keys or a gamepad button no pad has, one id twice, neither
-   device, an event and a hold both or neither, a key the browser keeps,
-   a key or button moving the highlight takes (when navigation has it),
-   two shortcuts on the same keys or button that can work on one page."
-  [shortcuts {:keys [keyboard? gamepad?]}]
-  (let [no-keys  (for [s shortcuts
-                       :let [k (get-in s [:keys :keyboard])]
-                       :when (and (some? k) (nil? (parse-keys k)))]
-                   (str (:id s) ": \"" k "\" is no keys"))
-        no-btn   (for [s shortcuts
-                       :let [b (get-in s [:keys :gamepad])]
-                       :when (and (some? b) (not (button-names b)))]
-                   (str (:id s) ": no pad has a " b " button"))
-        neither  (for [s shortcuts :when (every? nil? (vals (:keys s)))]
+  "Problems with the shortcuts and navigation together, by kind, nil for
+   none: keyboard keys that are no keys or a gamepad button no pad has,
+   one id twice, a shortcut with no keys at all, an event and a hold both
+   or neither, a key the browser keeps, one key or button bound twice
+   where both work (navigation's work everywhere)."
+  [shortcuts navigation]
+  (let [all      (bindings shortcuts navigation)
+        no-keys  (for [[owner device k] all
+                       :when (if (= :keyboard device) (nil? (parse-keys k)) (not (button-names k)))]
+                   (if (= :keyboard device)
+                     (str (:id owner) ": \"" k "\" is no keys")
+                     (str (:id owner) ": no pad has a " k " button")))
+        neither  (for [s shortcuts :when (every? empty? (vals (:keys s)))]
                    (str (:id s) ": no keyboard keys and no gamepad button"))
         twice    (for [[id n] (frequencies (map :id shortcuts)) :when (< 1 n)] (str id " is declared " n " times"))
         one-act  (for [s shortcuts :when (= (nil? (:event s)) (nil? (:hold s)))]
                    (str (:id s) ": an :event or a :hold, one of them, the other nil"))
         owned    (set (keep parse-keys browsers-own))
-        nav-keys (set (keep parse-keys navigation-keys))
-        taken    (concat
-                  (for [s shortcuts
-                        :let [p (some-> (get-in s [:keys :keyboard]) parse-keys)]
-                        :when (and p (contains? owned p))]
-                    (str (:id s) ": the browser keeps " (get-in s [:keys :keyboard])))
-                  (when keyboard?
-                    (for [s shortcuts
-                          :let [p (some-> (get-in s [:keys :keyboard]) parse-keys)]
-                          :when (and p (contains? nav-keys p))]
-                      (str (:id s) ": " (get-in s [:keys :keyboard]) " moves the highlight")))
-                  (when gamepad?
-                    (for [s shortcuts
-                          :let [b (get-in s [:keys :gamepad])]
-                          :when (contains? navigation-buttons b)]
-                      (str (:id s) ": " b " moves or presses the highlight"))))
-        clashing (concat (clashes shortcuts :keyboard parse-keys)
-                         (clashes shortcuts :gamepad identity))
+        taken    (for [[owner device k] all
+                       :when (and (= :keyboard device) (contains? owned (parse-keys k)))]
+                   (str (:id owner) ": the browser keeps " k))
+        all      (vec all)
+        clashing (for [i (range (count all))
+                       j (range (inc i) (count all))
+                       :let [[a da ka] (nth all i) [b db kb] (nth all j)]
+                       :when (and (= da db) (same-binding da ka kb) (areas-meet? (:where a) (:where b)))]
+                   (str (:id a) " and " (:id b) " both take " ka " where both work"))
         problems (cond-> {}
-                   (seq (concat no-keys no-btn)) (assoc :keys (vec (concat no-keys no-btn)))
-                   (seq neither)                 (assoc :devices (vec neither))
-                   (seq twice)                   (assoc :id (vec twice))
-                   (seq one-act)                 (assoc :event (vec one-act))
-                   (seq taken)                   (assoc :taken (vec taken))
-                   (seq clashing)                (assoc :clashes (vec clashing)))]
+                   (seq no-keys)  (assoc :keys (vec no-keys))
+                   (seq neither)  (assoc :devices (vec neither))
+                   (seq twice)    (assoc :id (vec twice))
+                   (seq one-act)  (assoc :event (vec one-act))
+                   (seq taken)    (assoc :taken (vec taken))
+                   (seq clashing) (assoc :clashes (vec clashing)))]
     (not-empty problems)))
 
 (defn find-by-keys
@@ -227,12 +231,23 @@
    page-name, or nil. While typing in a field, only one with Mod or Alt."
   [shortcuts page-name keys typing?]
   (when-not (and typing? (not (:mod keys)) (not (:alt keys)))
-    (some #(when-let [k (get-in % [:keys :keyboard])]
-             (when (and (applies? % page-name) (= keys (parse-keys k))) %))
+    (some (fn [s]
+            (when (and (applies? s page-name) (some #(= keys (parse-keys %)) (get-in s [:keys :keyboard])))
+              s))
           shortcuts)))
 
 (defn find-by-button
   "The shortcut for this gamepad button on the page named page-name, or
    nil."
   [shortcuts page-name button]
-  (some #(when (and (= button (get-in % [:keys :gamepad])) (applies? % page-name)) %) shortcuts))
+  (some #(when (and (some #{button} (get-in % [:keys :gamepad])) (applies? % page-name)) %) shortcuts))
+
+(defn find-action
+  "The navigation action these keyboard keys (device :keyboard) or this
+   button (:gamepad) do, or nil."
+  [navigation device key-or-button]
+  (some (fn [action]
+          (when (some #(if (= :keyboard device) (= key-or-button (parse-keys %)) (= key-or-button %))
+                      (get-in navigation [action device]))
+            action))
+        navigation-actions))

@@ -11,30 +11,38 @@
      (rf/dispatch-sync
       [:groundwork-controls/start
        {:shortcuts      [{:id    :flex/search
-                          :keys  {:keyboard \"Mod+S\" :gamepad :north}   ; one of them may be nil
+                          :keys  {:keyboard [\"Mod+S\" \"Mod+K\"]          ; every key and button that does it
+                                  :gamepad  [:north]}                    ; [] for none on a device
                           :event [:flex.spotlight/toggle] :hold nil     ; or :hold [:labs.scene/rotate], told true and false
                           :where :flex                                   ; :everywhere, an area or #{page names}
                           :group :shortcuts/general :text :shortcuts/search}]
+        :navigation     {:up       {:keyboard [\"ArrowUp\"]    :gamepad [:up]}       ; move the highlight by position
+                         :down     {:keyboard [\"ArrowDown\"]  :gamepad [:down]}
+                         :left     {:keyboard [\"ArrowLeft\"]  :gamepad [:left]}
+                         :right    {:keyboard [\"ArrowRight\"] :gamepad [:right]}
+                         :next     {:keyboard [\"Tab\"]        :gamepad []}          ; the page's order; Tab is the browser's
+                         :previous {:keyboard [\"Shift+Tab\"]  :gamepad []}
+                         :press    {:keyboard [\"Enter\" \"Space\"] :gamepad [:south]}   ; Enter, Space: the browser's
+                         :back     {:keyboard [\"Escape\"]     :gamepad [:east]}}        ; Escape: what is open hears it
         :platform       (controls/find-platform)                         ; :mac or :other
         :find-page-name (fn [db] (:name (screens/find-page db)))         ; where a shortcut works
-        :navigation     {:keyboard? true :gamepad? true}                 ; arrows, d-pad, stick move the highlight
         :gamepad        {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}}])   ; nil for no pads
 
      @(rf/subscribe [:groundwork-controls/shortcuts-of-page])
-     ;=> the page's shortcuts in their order, each with :keyboard-shown \"⌘S\"
-     ;   and :gamepad-shown \"Y\" (\"△\" on a PlayStation pad), nil without
-     @(rf/subscribe [:groundwork-controls/keys-of :flex/search])   ;=> \"⌘S\" (or \"Y\" while a pad is used), nil where it doesn't work
+     ;=> the page's shortcuts in their order, each with :keyboard-shown [\"⌘S\" \"⌘K\"]
+     ;   and :gamepad-shown [\"Y\"] ([\"△\"] on a PlayStation pad)
+     @(rf/subscribe [:groundwork-controls/navigation])   ;=> {:up {:keyboard-shown [\"↑\"] :gamepad-shown [\"D-pad ↑\"]} …}
+     @(rf/subscribe [:groundwork-controls/keys-of :flex/search])   ;=> \"⌘S\" (\"Y\" while a pad is used), nil where it doesn't work
      @(rf/subscribe [:groundwork-controls/device])   ;=> nil, {:kind :keyboard} or {:kind :gamepad :family :playstation}
      (controls/show-keys \"Mod+Shift+K\" :mac)       ;=> \"⇧⌘K\"
      (controls/show-button :south :playstation)     ;=> \"✕\"
 
    Refused at the start (:groundwork-controls/bad-settings, with every
    problem): keyboard keys that are no keys, a button no pad has, one id
-   twice, a shortcut with neither device, an event and a hold both or
-   neither, a key the browser keeps (Mod+W, Mod+T …), the arrows while
-   navigation has the keyboard, the d-pad, :south or :east while it has
-   pads, and two shortcuts on the same keys or button that can work on
-   one page.
+   twice, a shortcut with no keys, an event and a hold both or neither,
+   a key the browser keeps (Mod+W, Mod+T …), and one key or button bound
+   twice where both work, shortcuts and navigation together (navigation
+   works everywhere).
 
    While a key goes into a field only shortcuts with Mod or Alt run. The
    highlight is the browser's focus; while keys or a pad move it, <html>
@@ -42,7 +50,9 @@
    focus ring. An element that keeps its own arrows (a multi-line field,
    a select, a slider, a list box, a menu, a grid, a canvas,
    [data-controls-own-arrows]) keeps them; a one-line text field keeps ←
-   and → for its cursor, and ↑ ↓ leave it. [data-controls-start] marks where a first move starts."
+   and → while its cursor can still move that way: ↑ ↓, ← at its start
+   and → at its end leave it. [data-controls-start] marks where a first
+   move starts."
   (:require
    [groundwork-controls.events]
    [groundwork-controls.settings :as settings]

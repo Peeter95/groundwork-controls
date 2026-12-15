@@ -8,11 +8,19 @@
    [groundwork-controls.shortcuts :as shortcuts]))
 
 (defn- shortcut [id keyboard gamepad where]
-  {:id id :keys {:keyboard keyboard :gamepad gamepad} :event [:app/did id] :hold nil
+  {:id id :keys {:keyboard (if (string? keyboard) [keyboard] (vec keyboard))
+                 :gamepad  (if (keyword? gamepad) [gamepad] (vec gamepad))}
+   :event [:app/did id] :hold nil
    :where where :group :shortcuts/general :text :shortcuts/text})
 
-(def ^:private navigation-on {:keyboard? true :gamepad? true})
-(def ^:private navigation-off {:keyboard? false :gamepad? false})
+(def navigation-on
+  {:up    {:keyboard ["ArrowUp"] :gamepad [:up]}       :down     {:keyboard ["ArrowDown"] :gamepad [:down]}
+   :left  {:keyboard ["ArrowLeft"] :gamepad [:left]}   :right    {:keyboard ["ArrowRight"] :gamepad [:right]}
+   :next  {:keyboard ["Tab"] :gamepad []}              :previous {:keyboard ["Shift+Tab"] :gamepad []}
+   :press {:keyboard ["Enter" "Space"] :gamepad [:south]} :back  {:keyboard ["Escape"] :gamepad [:east]}})
+
+(def ^:private navigation-off
+  (zipmap (keys navigation-on) (repeat {:keyboard [] :gamepad []})))
 
 (deftest keyboard-keys-are-read-from-text
   (is (= {:mod true :shift true :alt false :key "k"} (shortcuts/parse-keys "Mod+Shift+K")))
@@ -60,22 +68,37 @@
     (is (nil? (shortcuts/find-problems [(shortcut :flex/search "Mod+S" :north :flex)
                                         (shortcut :labs/save "Mod+S" :north :labs)
                                         (shortcut :customizer/next "ArrowRight" :right :customizer)]
-                                       navigation-off))))
+                                       navigation-off)))
+    (is (nil? (shortcuts/find-problems [] navigation-on)) "navigation alone"))
   (let [problems (shortcuts/find-problems
-                  [(shortcut :app/list "?" :view :everywhere)
+                  [(shortcut :app/list ["?" "F1"] :view :everywhere)
                    (shortcut :flex/list "?" nil :flex)                         ; ? again where both work
                    (shortcut :flex/menu nil :view #{:flex/orders})             ; :view again on a Flex page
                    (shortcut :flex/close "Mod+W" nil :flex)                    ; the browser's
                    (shortcut :flex/weird "Hyper+Q" nil :flex)                  ; no keys
                    (shortcut :flex/odd nil :turbo :flex)                       ; no such button
                    (shortcut :flex/nothing nil nil :flex)                      ; neither device
-                   (shortcut :flex/next "ArrowRight" :south :flex)             ; navigation's, both
+                   (shortcut :flex/next "ArrowRight" :south :flex)             ; navigation's keys, both
+                   (shortcut :flex/tab "Tab" nil :flex)                        ; navigation's Tab
                    (shortcut :app/list "Mod+J" nil :labs)                      ; the id again
                    (assoc (shortcut :flex/both "Mod+B" nil :flex) :hold [:app/held])]  ; an event and a hold
                   navigation-on)]
     (is (= #{:clashes :taken :keys :devices :id :event} (set (keys problems))))
-    (is (= 2 (count (:clashes problems))))
+    (is (= 5 (count (:clashes problems))) "?, :view, ArrowRight, :south, Tab")
     (is (some #(.includes % ":app/list and :flex/list") (:clashes problems)))
     (is (some #(.includes % ":app/list and :flex/menu") (:clashes problems)))
-    (is (= 3 (count (:taken problems))) "Mod+W, ArrowRight and :south")
-    (is (= 2 (count (:keys problems))) "Hyper+Q and :turbo")))
+    (is (some #(.includes % ":flex/next and [:navigation :right]") (:clashes problems)))
+    (is (some #(.includes % ":flex/tab and [:navigation :next]") (:clashes problems)))
+    (is (= 1 (count (:taken problems))) "Mod+W")
+    (is (= 2 (count (:keys problems))) "Hyper+Q and :turbo"))
+  (testing "navigation's own keys are checked too"
+    (is (= {:keys ["[:navigation :up]: \"Hyper+X\" is no keys"]}
+           (shortcuts/find-problems [] (assoc-in navigation-off [:up :keyboard] ["Hyper+X"])))))
+  (testing "one thing, several keys: each found"
+    (let [s [(shortcut :flex/search ["Mod+S" "Mod+K"] [:north :menu] :flex)]]
+      (is (= :flex/search (:id (shortcuts/find-by-keys s :flex/orders (shortcuts/parse-keys "Mod+K") false))))
+      (is (= :flex/search (:id (shortcuts/find-by-button s :flex/orders :menu)))))
+    (is (= :next (shortcuts/find-action navigation-on :keyboard (shortcuts/parse-keys "Tab"))))
+    (is (= :press (shortcuts/find-action navigation-on :keyboard (shortcuts/parse-keys "Space"))))
+    (is (shortcuts/browsers-own-action? :next "Tab"))
+    (is (not (shortcuts/browsers-own-action? :next "N")))))
