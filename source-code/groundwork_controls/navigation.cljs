@@ -12,7 +12,8 @@
    only its buttons do. An element that owns its arrows keeps them: a
    multi-line field, a select, a slider, a list box, a menu, a grid, a
    canvas, and anything inside [data-controls-own-arrows]; a one-line text
-   field keeps ← and → for its cursor, and ↑ ↓ leave it.
+   field keeps ← and → for its cursor, and ↑ ↓ leave it; a number field
+   keeps none (its arrows would change its value).
 
    The highlight is the browser's focus. While it is moved by keys or a
    pad, <html> carries data-controls-device=\"keyboard\" or \"gamepad\",
@@ -86,13 +87,13 @@
 (def ^:private owns-all-arrows
   "What keeps all four arrows: a multi-line field, a select, a slider,
    lists and grids, a canvas, and what the app marks."
-  "textarea, select, input[type=range], input[type=number], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+  "textarea, select, input[type=range], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
 
 (def ^:private owns-side-arrows
   "What keeps ← and → for its cursor: a one-line text field. ↑ and ↓
    leave it, and ← at its start or → at its end does too, so a highlight
    that lands in one is never stuck, in a column or in a row."
-  "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=number])")
+  "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):not([type=range])")
 
 (defn- rect [^js el]
   (let [r (.getBoundingClientRect el)]
@@ -159,11 +160,13 @@
 (defn- caret-sides
   "The sides a one-line field's cursor can still move to: :left unless it
    is at the start, :right unless it is at the end (a selection keeps
-   both: the arrow collapses it)."
+   both: the arrow collapses it). A field with no cursor to ask about (a
+   number field) keeps none: its arrows would step its value, and moving
+   through a page must never change what is in it."
   [^js el]
   (let [start (.-selectionStart el) end (.-selectionEnd el) n (count (str (.-value el)))]
     (if (nil? start)
-      #{:left :right}
+      #{}
       (cond-> #{}
         (or (pos? start) (not= start end)) (conj :left)
         (or (< end n) (not= start end))    (conj :right)))))

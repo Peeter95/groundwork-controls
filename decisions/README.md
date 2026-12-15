@@ -8,3 +8,4 @@ One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decisio
 - [One thing, many keys; navigation is declared in the same list](2026-12-15-one-thing-many-keys-and-navigation-is-declared.md) (v0.1.2)
 - [A button in the same row comes first](2026-12-15-a-button-in-the-same-row-comes-first.md) (v0.1.3)
 - [A scrolling list goes on before anything else](2026-12-15-a-scrolling-list-goes-on-before-anything-else.md) (v0.1.4)
+- [Moving through a page never changes a value](2026-12-15-moving-never-changes-a-value.md) (v0.1.5)
