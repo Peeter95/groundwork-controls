@@ -43,6 +43,13 @@
   (testing "a wide tile under a button is not to its right"
     (is (= [] (navigation/rank :right here [{:left 0 :top 150 :width 800 :height 40}])))))
 
+(deftest a-row-needs-a-real-overlap
+  (let [models {:left 20 :top 471 :width 334 :height 54}
+        tile   {:left 283 :top 405 :width 74 :height 70}       ; its bottom edge 4 px into Models
+        beside {:left 400 :top 480 :width 80 :height 40}]
+    (is (not (navigation/in-line? :right models tile)) "a tile touching the row is not in it")
+    (is (navigation/in-line? :right models beside))))
+
 (deftest where-a-move-starts-again
   (is (= 2 (navigation/nearest (box 280 110) page)) "the button nearest to where the highlight was")
   (is (nil? (navigation/nearest here []))))

@@ -60,13 +60,19 @@
                (<= side (* 2 (max along (max 0 edge)))))
       (+ (max 0 edge) (* 2 side) (* 0.1 along)))))
 
-(defn- in-line?
+(defn- overlap
+  "How much two ranges overlap, 0 when they don't."
+  [a0 a1 b0 b1]
+  (max 0 (- (min a1 b1) (max a0 b0))))
+
+(defn in-line?
   "Does to share from's row (moving left or right) or column (up or
-   down)?"
+   down)? They must overlap by a quarter of the smaller one at least: a
+   tile whose bottom edge touches a row is not in it."
   [dir {fl :left ft :top fw :width fh :height} {tl :left tt :top tw :width th :height}]
   (if (#{:left :right} dir)
-    (zero? (gap ft (+ ft fh) tt (+ tt th)))
-    (zero? (gap fl (+ fl fw) tl (+ tl tw)))))
+    (> (overlap ft (+ ft fh) tt (+ tt th)) (* 0.25 (min fh th)))
+    (> (overlap fl (+ fl fw) tl (+ tl tw)) (* 0.25 (min fw tw)))))
 
 (defn rank
   "The indexes of the rectangles in direction dir from from: those in
@@ -308,11 +314,17 @@
             zone   (zone-of current)
             area   (scrolling-area current)
             inside (if zone (filterv #(identical? zone (zone-of %)) others) [])
-            order  (rank dir (rect current) (mapv #(assoc (rect %) :same-area? (and (some? area) (identical? area (scrolling-area %)))) inside))
+            from   (rect current)
+            rects  (mapv #(assoc (rect %) :same-area? (and (some? area) (identical? area (scrolling-area %)))) inside)
+            order  (rank dir from rects)
+            ;; in the zone's row or column first; none: out of the zone; a
+            ;; diagonal one in the zone only when nothing is out there
+            [lined diagonal] ((juxt filter remove) #(in-line? dir from (nth rects %)) order)
             out    (units (if zone (filterv #(not (identical? zone (zone-of %))) others) others) zone)]
-        (reset! last-place (rect current))
-        (when-not (or (some #(focus! (nth inside %)) order)
-                      (some #(enter! (nth out %) current) (rank dir (rect current) (mapv :rect out))))
+        (reset! last-place from)
+        (when-not (or (some #(focus! (nth inside %)) lined)
+                      (some #(enter! (nth out %) current) (rank dir from (mapv :rect out)))
+                      (some #(focus! (nth inside %)) diagonal))
           (scroll-on! current dir)))
 
       (seq all)
