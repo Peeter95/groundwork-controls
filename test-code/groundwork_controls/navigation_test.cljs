@@ -1,0 +1,57 @@
+(ns groundwork-controls.navigation-test
+  "Which button is next, on rectangles: the nearest in the direction,
+   one in the same row or column before a nearer one off to the side, and
+   none behind. And a pad's frames: a press fires once, a held direction
+   again after a wait, then faster."
+  (:require
+   [cljs.test :refer [deftest is testing]]
+   [groundwork-controls.listeners :as listeners]
+   [groundwork-controls.navigation :as navigation]))
+
+(defn- box [left top] {:left left :top top :width 100 :height 40})
+
+;; a sidebar of three buttons on the left, a row of two in the content
+(def ^:private here (box 0 100))
+(def ^:private page
+  [(box 0 0)       ; 0 sidebar, above
+   (box 0 200)     ; 1 sidebar, below
+   (box 300 100)   ; 2 content, same row
+   (box 300 400)   ; 3 content, well below and to the side
+   (box 600 100)]) ; 4 content, same row, further
+
+(deftest the-nearest-in-the-direction
+  (is (= [2 4 3] (navigation/rank :right here page)) "the same row first, then further along it, then well off to the side")
+  (is (= [2 3 4] (navigation/rank :right here (assoc page 3 (box 300 300))))
+      "a near button a little off the row comes before a far one in it")
+  (is (= [0] (navigation/rank :up here page)))
+  (is (= [1 3] (navigation/rank :down here page)) "below in the same column before one off to the side")
+  (is (= [] (navigation/rank :left here page)) "nothing behind")
+  (testing "a wide tile under a button is not to its right"
+    (is (= [] (navigation/rank :right here [{:left 0 :top 150 :width 800 :height 40}])))))
+
+(deftest where-a-move-starts-again
+  (is (= 2 (navigation/nearest (box 280 110) page)) "the button nearest to where the highlight was")
+  (is (nil? (navigation/nearest here []))))
+
+(def ^:private timing {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140})
+
+(deftest a-pads-frames
+  (let [{:keys [fire state]} (listeners/step {:held #{} :next-at {}} #{:south :right} 1000 timing)]
+    (is (= #{:south :right} (set fire)) "pressed now: both fire")
+    (let [{:keys [fire state]} (listeners/step state #{:south :right} 1200 timing)]
+      (is (= [] fire) "held: neither again yet")
+      (let [{:keys [fire state]} (listeners/step state #{:south :right} 1380 timing)]
+        (is (= [:right] fire) "a held direction moves on after the first wait; a button doesn't")
+        (let [{:keys [fire]} (listeners/step state #{:south :right} 1520 timing)]
+          (is (= [:right] fire) "then every repeat-ms"))
+        (let [{:keys [fire let-go]} (listeners/step state #{} 1400 timing)]
+          (is (= [] fire))
+          (is (= #{:south :right} (set let-go)) "let go: told"))))))
+
+(deftest a-stick-is-a-d-pad
+  (let [pad #js {:buttons (into-array (repeat 17 #js {:pressed false}))
+                 :axes    #js [-0.9 0.2 0 0]}]
+    (is (= #{:left} (listeners/buttons-down pad 0.5)))
+    (aset (.-buttons pad) 0 #js {:pressed true})
+    (aset (.-axes pad) 1 0.8)
+    (is (= #{:left :down :south} (listeners/buttons-down pad 0.5)))))

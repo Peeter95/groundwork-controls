@@ -1,0 +1,194 @@
+(ns groundwork-controls.navigation
+  "Moving a highlight through the page by where things are on the screen,
+   not by tab order: an arrow key, the d-pad or the left stick moves to
+   the nearest button in that direction; the keyboard's Enter and Space
+   and the pad's :south press it, the pad's :east goes back. Plain DOM:
+   whatever the page draws, and redraws, takes part, so a panel that
+   disappears or content that changes needs no wiring. The next move
+   starts from the button nearest to where the highlight was.
+
+   Only what the browser can focus takes part (a button, a link, a field,
+   [tabindex]), shown, not covered, not inert. While a dialog is open
+   only its buttons do. An element that owns its arrows keeps them: a
+   field, a select, a slider, a list box, a menu, a grid, a canvas, and
+   anything inside [data-controls-own-arrows].
+
+   The highlight is the browser's focus. While it is moved by keys or a
+   pad, <html> carries data-controls-device=\"keyboard\" or \"gamepad\",
+   which the app's stylesheet draws the focus ring by; a pointer clears it.")
+
+;; ─── which button is next: pure, on rectangles ───────────────────────────────
+
+(defn- center [{:keys [left top width height]}]
+  [(+ left (/ width 2)) (+ top (/ height 2))])
+
+(defn- gap
+  "Distance between two ranges, 0 when they overlap."
+  [a0 a1 b0 b1]
+  (max 0 (- b0 a1) (- a0 b1)))
+
+(defn score
+  "How far the rectangle to is from the rectangle from in direction dir
+   (:up :down :left :right), lower is nearer: the gap between their edges
+   along it, twice the gap sideways (one in the same row or column wins
+   over a nearer one off to the side), a little for the distance between
+   centres. nil when to is not in that direction: its near edge must
+   start past from's middle (a wide tile under a button is not to its
+   right)."
+  [dir from to]
+  (let [{fl :left ft :top fw :width fh :height} from
+        {tl :left tt :top tw :width th :height} to
+        fr (+ fl fw) fb (+ ft fh) tr (+ tl tw) tb (+ tt th)
+        [ax ay] (center from) [bx by] (center to)
+        along (case dir :right (- bx ax) :left (- ax bx) :down (- by ay) :up (- ay by))
+        edge  (case dir :right (- tl fr) :left (- fl tr) :down (- tt fb) :up (- ft tb))
+        side  (if (#{:left :right} dir) (gap ft fb tt tb) (gap fl fr tl tr))]
+    (when (and (> along 2)
+               (case dir :right (> tl ax) :left (< tr ax) :down (> tt ay) :up (< tb ay)))
+      (+ (max 0 edge) (* 2 side) (* 0.1 along)))))
+
+(defn rank
+  "The indexes of the rectangles in direction dir from from, nearest
+   first."
+  [dir from rects]
+  (->> (map-indexed (fn [i r] [(score dir from r) i]) rects)
+       (filter first)
+       (sort-by first)
+       (mapv second)))
+
+(defn nearest
+  "The index of the rectangle whose centre is nearest from's: where a
+   move starts again when the highlight's button is gone."
+  [from rects]
+  (let [[x y] (center from)]
+    (when (seq rects)
+      (apply min-key #(let [[cx cy] (center (nth rects %))] (+ (Math/abs (- cx x)) (Math/abs (- cy y))))
+             (range (count rects))))))
+
+;; ─── the page ────────────────────────────────────────────────────────────────
+
+(def ^:private focusable
+  "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [tabindex]:not([tabindex='-1'])")
+
+(def ^:private owns-arrows
+  "input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+
+(defn- rect [^js el]
+  (let [r (.getBoundingClientRect el)]
+    {:left (.-left r) :top (.-top r) :width (.-width r) :height (.-height r)}))
+
+(defn- holds? [^js outer ^js inner]
+  (or (identical? outer inner) (pos? (bit-and 16 (.compareDocumentPosition outer inner)))))
+
+(defn- shown? [^js el]
+  (let [r  (.getBoundingClientRect el)
+        cs (js/getComputedStyle el)]
+    (and (> (.-width r) 4) (> (.-height r) 4)
+         (< (.-top r) js/innerHeight) (pos? (.-bottom r))
+         (< (.-left r) js/innerWidth) (pos? (.-right r))
+         (not= "hidden" (.-visibility cs)) (not= "none" (.-display cs))
+         (not (.-disabled el))
+         (not (.closest el "[inert], [aria-hidden=true]")))))
+
+(defn- on-top?
+  "Is the element what a click at its middle would hit? A dialog behind
+   another, or covered, is not."
+  [^js el]
+  (let [r   (.getBoundingClientRect el)
+        hit (js/document.elementFromPoint (+ (.-left r) (min 200 (/ (.-width r) 2)))
+                                          (+ (.-top r) (min 120 (/ (.-height r) 2))))]
+    (boolean (and hit (holds? el hit)))))
+
+(defn- open-dialog []
+  (->> (array-seq (js/document.querySelectorAll "[role=dialog], [aria-modal=true], dialog[open]"))
+       (filter shown?)
+       (filter on-top?)
+       (last)))
+
+(defn- candidates []
+  (->> (array-seq (.querySelectorAll (or (open-dialog) js/document) focusable))
+       (remove #(.closest ^js % "canvas"))
+       (filter shown?)))
+
+(defn- highlighted []
+  (let [a js/document.activeElement]
+    (when (and a (not= a js/document.body)) a)))
+
+(defn owns-arrows?
+  "Does the focused element keep the arrow keys for itself?"
+  []
+  (boolean (some-> (highlighted) (.closest owns-arrows))))
+
+(defn- show-device! [device]
+  (if device
+    (.setAttribute js/document.documentElement "data-controls-device" (name device))
+    (.removeAttribute js/document.documentElement "data-controls-device")))
+
+(defn- focus! [^js el]
+  (.focus el #js {:preventScroll true})
+  (when (identical? el js/document.activeElement)
+    (.scrollIntoView el #js {:block "nearest" :inline "nearest"})
+    true))
+
+(defn- scroll-on!
+  "At the end of a column: the nearest list that scrolls moves on."
+  [^js from dir]
+  (when (#{:up :down} dir)
+    (when-let [^js list (loop [^js e (.-parentElement from)]
+                          (cond (nil? e) nil
+                                (> (.-scrollHeight e) (+ 4 (.-clientHeight e))) e
+                                :else (recur (.-parentElement e))))]
+      (.scrollBy list 0 (if (= dir :down) 120 -120)))))
+
+(defn- step-slider! [^js el dir]
+  (if (= dir :right) (.stepUp el) (.stepDown el))
+  (.dispatchEvent el (js/Event. "input" #js {:bubbles true}))
+  (.dispatchEvent el (js/Event. "change" #js {:bubbles true})))
+
+(defonce ^:private last-place (atom nil))
+
+(defn move!
+  "Moves the highlight one step in dir, as device (:keyboard or
+   :gamepad). With nothing highlighted, or its button gone, it starts at
+   the button nearest to where it was, else at [data-controls-start],
+   else at the first."
+  [dir device]
+  (show-device! device)
+  (let [current (highlighted)
+        all     (vec (candidates))]
+    (cond
+      (and current (= "range" (.-type current)) (#{:left :right} dir) (= :gamepad device))
+      (step-slider! current dir)
+
+      (and current (some #(identical? % current) all))
+      (let [others (vec (remove #(or (holds? current %) (holds? % current)) all))
+            order  (rank dir (rect current) (mapv rect others))]
+        (reset! last-place (rect current))
+        (when-not (some #(focus! (nth others %)) order)
+          (scroll-on! current dir)))
+
+      (seq all)
+      (let [start (or (when-let [place @last-place] (some->> (nearest place (mapv rect all)) (nth all)))
+                      (some #(when (.matches ^js % "[data-controls-start], [data-controls-start] *") %) all)
+                      (first all))]
+        (when (focus! start) (reset! last-place (rect start)))))))
+
+(defn press!
+  "The highlighted button pressed, as a click."
+  []
+  (some-> (highlighted) .click))
+
+(defn back!
+  "Back: an open dialog closes (its close button, else Escape), else the
+   highlight lets go."
+  []
+  (if-let [^js dialog (open-dialog)]
+    (if-let [^js close (.querySelector dialog "[aria-label*='lose' i], [data-testid*='close' i]")]
+      (.click close)
+      (js/document.dispatchEvent (js/KeyboardEvent. "keydown" #js {:key "Escape" :code "Escape" :keyCode 27 :bubbles true})))
+    (some-> (highlighted) .blur)))
+
+(defn pointer-used!
+  "A pointer moved or pressed: the focus ring keys and pads show goes."
+  []
+  (show-device! nil))

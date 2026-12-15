@@ -1,0 +1,15 @@
+{
+  "name": "groundwork-controls",
+  "private": true,
+  "description": "groundwork-controls's ClojureScript test build; react for re-frame's reagent",
+  "scripts": {
+    "test": "shadow-cljs compile test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "shadow-cljs": "3.5.7"
+  }
+}

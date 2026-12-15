@@ -1,0 +1,7 @@
+# groundwork-controls decisions
+
+One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decision. Each file says what we decided, why, and what we chose against. A decision changes by a new file; the old one says so at the top.
+
+## In force
+
+- [groundwork-controls is its own library: every device's shortcuts in one list](2026-12-15-groundwork-controls-is-its-own-library.md) (v0.1.0)
