@@ -26,6 +26,7 @@
                          :back     {:keyboard [\"Escape\"]     :gamepad [:east]}}        ; Escape: what is open hears it
         :platform       (controls/find-platform)                         ; :mac or :other
         :find-page-name (fn [db] (:name (screens/find-page db)))         ; where a shortcut works
+        :zones          \"aside, nav, [data-controls-zone]\"               ; panels the highlight stays in until their edge; nil for none
         :gamepad        {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}}])   ; nil for no pads
 
      @(rf/subscribe [:groundwork-controls/shortcuts-of-page])

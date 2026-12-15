@@ -66,6 +66,10 @@
    :find-page-name: (fn [db]) -> the name of the page shown, or nil: where
    a shortcut works is read by it (groundwork's: groundwork-screens's
    page).
+   :zones: a CSS selector a zone matches (\"aside, nav, [data-controls-zone]\"),
+   or nil for none: inside a zone the highlight moves by position, and
+   leaves it only at its edge, into the neighbouring zone, where it was
+   last (groundwork-controls.navigation).
    :gamepad: nil for no pads, or {:deadzone :first-repeat-ms :repeat-ms}:
    how far the left stick tilts before it counts as the d-pad (0 to 1),
    and how soon a held direction moves again, the first time and then."
@@ -74,6 +78,7 @@
    [:navigation navigation-shape]
    [:platform [:enum :mac :other]]
    [:find-page-name fn?]
+   [:zones [:maybe :string]]
    [:gamepad [:maybe [:map {:closed true}
                       [:deadzone [:double {:min 0.0 :max 1.0}]]
                       [:first-repeat-ms [:int {:min 0}]]

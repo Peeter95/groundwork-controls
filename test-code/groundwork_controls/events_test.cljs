@@ -40,6 +40,7 @@
   (rf/dispatch-sync [:groundwork-controls/start {:shortcuts      shortcuts
                                                  :platform       platform
                                                  :find-page-name (fn [db] (:page db))
+                                                 :zones          "aside, nav, [data-controls-zone]"
                                                  :navigation     navigation-on
                                                  :gamepad        {:deadzone 0.5 :first-repeat-ms 380 :repeat-ms 140}}]))
 
@@ -69,7 +70,7 @@
   (reset! rf-db/app-db {})
   (let [{:keys [type errors]} (thrown-data #(rf/dispatch-sync [:groundwork-controls/start {:shortcuts []}]))]
     (is (= :groundwork-controls/bad-settings type))
-    (is (= #{:platform :find-page-name :navigation :gamepad} (set (keys errors)))))
+    (is (= #{:platform :find-page-name :navigation :gamepad :zones} (set (keys errors)))))
   (let [{:keys [type errors]} (thrown-data #(start! [(shortcut :a/tab "Tab" nil :everywhere)] nil :mac))]
     (is (= :groundwork-controls/bad-settings type) "a shortcut on navigation's Tab")
     (is (contains? (:shortcuts errors) :clashes)))

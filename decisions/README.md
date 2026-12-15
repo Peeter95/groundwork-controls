@@ -10,3 +10,4 @@ One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decisio
 - [A scrolling list goes on before anything else](2026-12-15-a-scrolling-list-goes-on-before-anything-else.md) (v0.1.4)
 - [Moving through a page never changes a value](2026-12-15-moving-never-changes-a-value.md) (v0.1.5)
 - [Off to the side only within a cone; the highlight scrolls to the middle](2026-12-15-a-cone-and-a-comfortable-scroll.md) (v0.1.6)
+- [Zones: the highlight stays in a panel until its edge](2026-12-15-zones.md) (v0.1.7)

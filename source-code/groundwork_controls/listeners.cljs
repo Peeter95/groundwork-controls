@@ -88,9 +88,11 @@
     (reset! listening nil)))
 
 (defn start!
-  "The window's listeners for this platform and, with gamepad settings,
-   the pad's loop whenever one is connected. The ones before them go."
-  [platform gamepad]
+  "The window's listeners for this platform, the zones' selector and,
+   with gamepad settings, the pad's loop whenever one is connected. The
+   ones before them go."
+  [platform gamepad zones]
+  (navigation/use-zones! zones)
   (when (exists? js/window)
     (stop!)
     (let [handlers {"keydown"            (fn [^js e]
@@ -103,10 +105,12 @@
                     "keyup"              (fn [^js e] (rf/dispatch-sync [:groundwork-controls/-key-up (shortcuts/typed-key e)]))
                     "blur"               (fn [_] (rf/dispatch-sync [:groundwork-controls/-let-go-of-everything]))
                     "pointerdown"        (fn [_] (navigation/pointer-used!))
+                    ;; Tab, a click: the zone remembers where the highlight was
+                    "focusin"            (fn [^js e] (navigation/remember! (.-target e)))
                     "gamepadconnected"   (fn [_] (when gamepad (run-pad-loop! gamepad)))}]
       ;; capture: a component's own listener can't swallow a shortcut first
       (doseq [[event f] handlers] (js/window.addEventListener event f true))
       (reset! listening {:handlers handlers})
       (when (and gamepad (first-pad)) (run-pad-loop! gamepad)))))
 
-(rf/reg-fx :groundwork-controls/-listen (fn [{:keys [platform gamepad]}] (start! platform gamepad)))
+(rf/reg-fx :groundwork-controls/-listen (fn [{:keys [platform gamepad zones]}] (start! platform gamepad zones)))

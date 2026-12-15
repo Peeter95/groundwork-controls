@@ -15,6 +15,13 @@
    field keeps ← and → for its cursor, and ↑ ↓ leave it; a number field
    keeps none (its arrows would change its value).
 
+   Zones (the start's :zones, a selector: a panel, a sidebar, a header):
+   inside a zone the highlight moves by position; at the zone's edge it
+   goes on to the neighbouring zone, landing where it last was there
+   (however it got there: arrows, Tab, a click), or to an element on its
+   own outside any zone. A landmark (aside, nav) is a zone a screen reader
+   knows too.
+
    The highlight is the browser's focus. While it is moved by keys or a
    pad, <html> carries data-controls-device=\"keyboard\" or \"gamepad\",
    which the app's stylesheet draws the focus ring by; a pointer clears it.")
@@ -199,7 +206,7 @@
   64)
 
 (defn- reveal!
-  "Scrolls the highlighted element into its list's view, smoothly, to the
+  "Scrolls the highlighted element into its list's view, at once, to the
    middle when it is out of sight or nearer its edge than
    comfortable-margin: the person sees where they are going and what comes
    next, with a pad as with keys."
@@ -212,12 +219,36 @@
         m    comfortable-margin]
     (when (or (< (.-top r) (+ (.-top c) m)) (> (.-bottom r) (- (.-bottom c) m))
               (< (.-left r) (.-left c)) (> (.-right r) (.-right c)))
-      (.scrollIntoView el #js {:block "center" :inline "nearest" :behavior "smooth"}))))
+      ;; instant, not smooth: the next press measures where things are now,
+      ;; and the ring is on what the person sees
+      (.scrollIntoView el #js {:block "center" :inline "nearest" :behavior "instant"}))))
+
+(defonce ^:private zone-selector (atom nil))
+
+(defonce ^:private last-in-zone (js/WeakMap.))
+
+(defn use-zones!
+  "The selector a zone matches (the start's :zones), or nil for none."
+  [selector]
+  (reset! zone-selector selector))
+
+(defn- zone-of
+  "The zone an element is in: the nearest ancestor (or itself) matching
+   the zones' selector, or nil: on its own, outside any zone."
+  [^js el]
+  (when-let [s @zone-selector] (.closest el s)))
+
+(defn remember!
+  "The element is the last one highlighted in its zone: coming back into
+   the zone lands on it."
+  [^js el]
+  (when-let [z (some-> el zone-of)] (.set last-in-zone z el)))
 
 (defn- focus! [^js el]
   (.focus el #js {:preventScroll true})
   (when (identical? el js/document.activeElement)
     (reveal! el)
+    (remember! el)
     true))
 
 (defn- scroll-on!
@@ -237,6 +268,26 @@
 
 (defonce ^:private last-place (atom nil))
 
+(defn- units
+  "Where a move out of a zone can go: each zone with something to
+   highlight in it (but from), as one rectangle, and each element on its
+   own outside any zone."
+  [els from]
+  (let [by-zone (group-by zone-of els)]
+    (vec (concat (for [[z in] by-zone :when (and z (not (identical? z from)))] {:zone z :els in :rect (rect z)})
+                 (for [el (get by-zone nil)] {:el el :rect (rect el)})))))
+
+(defn- enter!
+  "Highlights a unit: the element itself, or in a zone the one last
+   highlighted there, else the one nearest to where the highlight was."
+  [{:keys [el zone els]} ^js from]
+  (if el
+    (focus! el)
+    (let [kept (.get last-in-zone zone)]
+      (focus! (if (and kept (some #(identical? % kept) els))
+                kept
+                (nth els (nearest (rect from) (mapv rect els))))))))
+
 (defn move!
   "Moves the highlight one step in dir, as device (:keyboard or
    :gamepad). With nothing highlighted, or its button gone, it starts at
@@ -250,12 +301,18 @@
       (and current (= "range" (.-type current)) (#{:left :right} dir) (= :gamepad device))
       (step-slider! current dir)
 
+      ;; inside a zone, by position; at its edge, out to the neighbouring
+      ;; zone (where the highlight last was there) or a lone element
       (and current (some #(identical? % current) all))
       (let [others (vec (remove #(or (holds? current %) (holds? % current)) all))
+            zone   (zone-of current)
             area   (scrolling-area current)
-            order  (rank dir (rect current) (mapv #(assoc (rect %) :same-area? (and (some? area) (identical? area (scrolling-area %)))) others))]
+            inside (if zone (filterv #(identical? zone (zone-of %)) others) [])
+            order  (rank dir (rect current) (mapv #(assoc (rect %) :same-area? (and (some? area) (identical? area (scrolling-area %)))) inside))
+            out    (units (if zone (filterv #(not (identical? zone (zone-of %))) others) others) zone)]
         (reset! last-place (rect current))
-        (when-not (some #(focus! (nth others %)) order)
+        (when-not (or (some #(focus! (nth inside %)) order)
+                      (some #(enter! (nth out %) current) (rank dir (rect current) (mapv :rect out))))
           (scroll-on! current dir)))
 
       (seq all)
