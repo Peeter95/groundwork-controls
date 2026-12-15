@@ -10,8 +10,9 @@
    Only what the browser can focus takes part (a button, a link, a field,
    [tabindex]), shown, not covered, not inert. While a dialog is open
    only its buttons do. An element that owns its arrows keeps them: a
-   multi-line field, a select, a slider, a list box, a menu, a grid, a
-   canvas, and anything inside [data-controls-own-arrows]; a one-line text
+   multi-line field, a slider, a list box, a menu, a grid, a canvas, and
+   anything inside [data-controls-own-arrows]; a closed select keeps none
+   (Space opens it); a one-line text
    field keeps ← and → for its cursor, and ↑ ↓ leave it; a number field
    keeps none (its arrows would change its value).
 
@@ -102,9 +103,11 @@
   "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [tabindex]:not([tabindex='-1'])")
 
 (def ^:private owns-all-arrows
-  "What keeps all four arrows: a multi-line field, a select, a slider,
-   lists and grids, a canvas, and what the app marks."
-  "textarea, select, input[type=range], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
+  "What keeps all four arrows: a multi-line field, a slider, lists and
+   grids, a canvas, and what the app marks. Not a closed select: the
+   arrows would open it or change its value; the arrows move past it, and
+   Space or Enter (a pad's press) opens it."
+  "textarea, input[type=range], [contenteditable=''], [contenteditable=true], canvas, [role=listbox], [role=menu], [role=menubar], [role=grid], [role=tree], [role=slider], [role=spinbutton], [role=combobox], [data-controls-own-arrows]")
 
 (def ^:private owns-side-arrows
   "What keeps ← and → for its cursor: a one-line text field. ↑ and ↓
@@ -352,9 +355,13 @@
       (focus! (nth all (mod (if i (+ i d) (if (pos? d) 0 -1)) n))))))
 
 (defn press!
-  "The highlighted button pressed, as a click."
+  "The highlighted element pressed, as a click; a select opens its list
+   (a click doesn't open one)."
   []
-  (some-> (highlighted) .click))
+  (when-let [^js el (highlighted)]
+    (if (and (= "SELECT" (.-tagName el)) (fn? (.-showPicker el)))
+      (.showPicker el)
+      (.click el))))
 
 (defn back!
   "Back: an open dialog closes (its close button, else Escape), else the
