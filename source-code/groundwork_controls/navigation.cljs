@@ -322,8 +322,13 @@
             [lined diagonal] ((juxt filter remove) #(in-line? dir from (nth rects %)) order)
             out    (units (if zone (filterv #(not (identical? zone (zone-of %))) others) others) zone)]
         (reset! last-place from)
+        ;; out of a zone only to what lies straight in line (the panel
+        ;; beside it, the header above, a button right below): nothing
+        ;; there, the highlight stays at the zone's edge
         (when-not (or (some #(focus! (nth inside %)) lined)
-                      (some #(enter! (nth out %) current) (rank dir from (mapv :rect out)))
+                      (some #(enter! (nth out %) current)
+                            (filter #(or (nil? zone) (in-line? dir from (:rect (nth out %))))
+                                    (rank dir from (mapv :rect out))))
                       (some #(focus! (nth inside %)) diagonal))
           (scroll-on! current dir)))
 
