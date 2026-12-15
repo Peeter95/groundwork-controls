@@ -31,6 +31,11 @@
   (is (= [0] (navigation/rank :up here page)))
   (is (= [1 3] (navigation/rank :down here page)) "below in the same column before one off to the side")
   (is (= [] (navigation/rank :left here page)) "nothing behind")
+  (testing "a list goes on below the fold before a button pinned under it (Iron Rainbow's Part panel)"
+    (let [services {:left 21 :top 696 :width 314 :height 54}
+          pinned   {:left 8 :top 764 :width 206 :height 48}
+          next-row (assoc {:left 21 :top 790 :width 314 :height 54} :same-area? true)]
+      (is (= [1 0] (navigation/rank :down (assoc services :same-area? true) [pinned next-row])))))
   (testing "a wide tile under a button is not to its right"
     (is (= [] (navigation/rank :right here [{:left 0 :top 150 :width 800 :height 40}])))))
 

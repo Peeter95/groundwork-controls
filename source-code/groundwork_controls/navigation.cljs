@@ -58,15 +58,16 @@
 
 (defn rank
   "The indexes of the rectangles in direction dir from from: those in
-   from's row (or column) first, however far, then the others; nearest
-   first in each. A button across the screen in the same row wins over a
-   nearer one in the row above (a panel's ✕ → the page's ⋮, not the
-   header)."
+   from's scrolling area first (a rectangle marked :same-area? true: a
+   list goes on below the fold before anything else), then in from's row
+   (or column), however far, then the others; nearest first in each. A
+   button across the screen in the same row wins over a nearer one in the
+   row above (a panel's ✕ → the page's ⋮, not the header)."
   [dir from rects]
-  (->> (map-indexed (fn [i r] [(score dir from r) (if (in-line? dir from r) 0 1) i]) rects)
+  (->> (map-indexed (fn [i r] [(score dir from r) (if (:same-area? r) 0 1) (if (in-line? dir from r) 0 1) i]) rects)
        (filter first)
-       (sort-by (fn [[s line _]] [line s]))
-       (mapv #(nth % 2))))
+       (sort-by (fn [[s area line _]] [area line s]))
+       (mapv #(nth % 3))))
 
 (defn nearest
   "The index of the rectangle whose centre is nearest from's: where a
@@ -100,12 +101,33 @@
 (defn- holds? [^js outer ^js inner]
   (or (identical? outer inner) (pos? (bit-and 16 (.compareDocumentPosition outer inner)))))
 
-(defn- shown? [^js el]
+(defn- on-screen? [^js r]
+  (and (< (.-top r) js/innerHeight) (pos? (.-bottom r))
+       (< (.-left r) js/innerWidth) (pos? (.-right r))))
+
+(defn- scrolling-area
+  "The nearest ancestor that scrolls (its content longer or wider than it,
+   overflow auto or scroll), or nil."
+  [^js el]
+  (loop [^js e (.-parentElement el)]
+    (when (and e (not (identical? e js/document.body)) (not (identical? e js/document.documentElement)))
+      (let [cs (js/getComputedStyle e)
+            scrolls? (fn [overflow more?] (and (#{"auto" "scroll" "overlay"} overflow) more?))]
+        (if (or (scrolls? (.-overflowY cs) (> (.-scrollHeight e) (+ 2 (.-clientHeight e))))
+                (scrolls? (.-overflowX cs) (> (.-scrollWidth e) (+ 2 (.-clientWidth e)))))
+          e
+          (recur (.-parentElement e)))))))
+
+(defn- shown?
+  "On screen, or scrolled out of sight inside a scrolling area that is on
+   screen (focusing it scrolls it into view); sized, visible, enabled,
+   not inert."
+  [^js el]
   (let [r  (.getBoundingClientRect el)
         cs (js/getComputedStyle el)]
     (and (> (.-width r) 4) (> (.-height r) 4)
-         (< (.-top r) js/innerHeight) (pos? (.-bottom r))
-         (< (.-left r) js/innerWidth) (pos? (.-right r))
+         (or (on-screen? r)
+             (some-> (scrolling-area el) .getBoundingClientRect on-screen?))
          (not= "hidden" (.-visibility cs)) (not= "none" (.-display cs))
          (not (.-disabled el))
          (not (.closest el "[inert], [aria-hidden=true]")))))
@@ -202,7 +224,8 @@
 
       (and current (some #(identical? % current) all))
       (let [others (vec (remove #(or (holds? current %) (holds? % current)) all))
-            order  (rank dir (rect current) (mapv rect others))]
+            area   (scrolling-area current)
+            order  (rank dir (rect current) (mapv #(assoc (rect %) :same-area? (and (some? area) (identical? area (scrolling-area %)))) others))]
         (reset! last-place (rect current))
         (when-not (some #(focus! (nth others %)) order)
           (scroll-on! current dir)))
