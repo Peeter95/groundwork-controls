@@ -5,7 +5,7 @@ The keyboard and gamepads, for a re-frame app: like a game's **Controls** screen
 Browser only, ClojureScript. One of the [groundwork](https://github.com/p4ulcristian/groundwork) libraries; groundwork starts it for its apps (`start-app!`'s `:controls`), any re-frame app can start it itself.
 
 ```clojure
-io.github.p4ulcristian/groundwork-controls {:git/tag "v0.1.12" :git/sha "14031f0"}
+io.github.p4ulcristian/groundwork-controls {:git/tag "v0.1.13" :git/sha "3637123"}
 ```
 
 ## A shortcut
