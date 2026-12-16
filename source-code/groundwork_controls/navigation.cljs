@@ -88,6 +88,29 @@
        (sort-by (fn [[s area line _]] [area line s]))
        (mapv #(nth % 3))))
 
+(defn in-front
+  "The index of the nearest rectangle standing between from and the one at
+   index target, in target's own column (moving up or down) or row: a move
+   doesn't jump over it to reach target. A close button at a panel's corner
+   lines up with the notes box at the foot of the form, not with the fields
+   in between, and ↓ still goes to the first field. nil when nothing stands
+   in front."
+  [dir from rects target]
+  (let [{tl :left tt :top tw :width th :height :as t} (nth rects target)
+        before? (fn [{:keys [left top width height]}]
+                  (case dir
+                    :down  (<= (+ top height) tt)
+                    :up    (>= top (+ tt th))
+                    :right (<= (+ left width) tl)
+                    :left  (>= left (+ tl tw))))]
+    (->> (range (count rects))
+         (keep #(let [r (nth rects %)]
+                  (when (and (not= % target) (before? r) (in-line? dir t r))
+                    (when-let [s (score dir from r)] [s %]))))
+         (sort-by first)
+         first
+         second)))
+
 (defn nearest
   "The index of the rectangle whose centre is nearest from's: where a
    move starts again when the highlight's button is gone."
@@ -103,7 +126,8 @@
   "button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [tabindex]:not([tabindex='-1'])")
 
 (def ^:private owns-all-arrows
-  "What keeps all four arrows: a multi-line field, a slider, lists and
+  "What keeps all four arrows (a textarea: only while its cursor has a
+   line or a side to go to): a multi-line field, a slider, lists and
    grids, a canvas, and what the app marks. Not a closed select: the
    arrows would open it or change its value; the arrows move past it, and
    Space or Enter (a pad's press) opens it."
@@ -211,6 +235,16 @@
         (or (pos? start) (not= start end)) (conj :left)
         (or (< end n) (not= start end))    (conj :right)))))
 
+(defn- caret-lines
+  "The lines a multi-line field's cursor can still move to: :up when a
+   line is above it, :down when one is below. An empty notes box keeps
+   no arrows: a highlight that lands in it moves on (#2629)."
+  [^js el]
+  (let [v (str (.-value el)) start (.-selectionStart el) end (.-selectionEnd el)]
+    (cond-> #{}
+      (some #(= "\n" %) (subs v 0 start)) (conj :up)
+      (some #(= "\n" %) (subs v end))     (conj :down))))
+
 (defn owned-directions
   "The arrows the focused element keeps for itself: all four, the sides
    its cursor can still move to (a one-line text field), or none."
@@ -219,6 +253,7 @@
     (cond
       (nil? el)                         #{}
       (.matches el slider)              (slider-arrows el)
+      (.matches el "textarea")          (into (caret-sides el) (caret-lines el))
       (.closest el owns-all-arrows)     #{:up :down :left :right}
       (.matches el owns-side-arrows)    (caret-sides el)
       :else                             #{})))
@@ -380,7 +415,7 @@
         ;; out of a zone only to what lies straight in line (the panel
         ;; beside it, the header above, a button right below): nothing
         ;; there, the highlight stays at the zone's edge
-        (when-not (or (some #(focus! (nth inside %)) lined)
+        (when-not (or (some #(focus! (nth inside (or (in-front dir from rects %) %))) lined)
                       (some #(enter! (nth out %) current)
                             (filter #(or (nil? zone) (in-line? dir from (:rect (nth out %))))
                                     (rank dir from (mapv :rect out))))

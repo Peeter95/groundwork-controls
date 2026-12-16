@@ -76,3 +76,16 @@
     (aset (.-buttons pad) 0 #js {:pressed true})
     (aset (.-axes pad) 1 0.8)
     (is (= #{:left :down :south} (listeners/buttons-down pad 0.5)))))
+
+(deftest a-move-does-not-jump-over-what-stands-in-front
+  (let [close  {:left 470 :top 0 :width 24 :height 24}
+        phone  {:left 250 :top 100 :width 219 :height 30}
+        notes  {:left 0 :top 300 :width 490 :height 80}
+        rects  [notes phone]]
+    (testing "the notes box lines up with the close button, the phone field just misses"
+      (is (navigation/in-line? :down close notes))
+      (is (not (navigation/in-line? :down close phone))))
+    (testing "the phone field stands in front of the notes box: ↓ goes there first"
+      (is (= 1 (navigation/in-front :down close rects 0))))
+    (testing "nothing in front of the phone field"
+      (is (nil? (navigation/in-front :down close rects 1))))))

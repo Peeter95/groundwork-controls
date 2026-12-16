@@ -14,3 +14,4 @@ One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decisio
 - [A closed select is opened with Space, not by the arrows](2026-12-15-a-select-is-opened-not-arrowed.md) (v0.1.10; sliders: v0.1.11)
 - [A table row opens its own buttons sideways](2026-12-16-a-table-row-opens-its-own-buttons-sideways.md) (v0.1.12)
 - [A scrolling box that holds controls is not a stop](2026-12-16-a-scrolling-box-is-not-a-stop.md) (v0.1.13)
+- [No jumping over what stands in front; a notes box lets go](2026-12-16-no-jumping-over-what-stands-in-front.md) (v0.1.14)
