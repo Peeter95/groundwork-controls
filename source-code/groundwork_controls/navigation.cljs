@@ -336,11 +336,15 @@
 (defn- units
   "Where a move out of a zone can go: each zone with something to
    highlight in it (but from), as one rectangle, and each element on its
-   own outside any zone."
+   own outside any zone or in a zone around from."
   [els from]
-  (let [by-zone (group-by zone-of els)]
-    (vec (concat (for [[z in] by-zone :when (and z (not (identical? z from)))] {:zone z :els in :rect (rect z)})
-                 (for [el (get by-zone nil)] {:el el :rect (rect el)})))))
+  (let [by-zone (group-by zone-of els)
+        ;; a zone around the one we leave (a table's pager inside the
+        ;; page) is not one rectangle: it surrounds us, so nothing of it
+        ;; would lie in any direction. Its elements count one by one.
+        around? (fn [^js z] (and from (not (identical? z from)) (.contains z from)))]
+    (vec (concat (for [[z in] by-zone :when (and z (not (identical? z from)) (not (around? z)))] {:zone z :els in :rect (rect z)})
+                 (for [[z in] by-zone :when (or (nil? z) (around? z)) el in] {:el el :rect (rect el)})))))
 
 (defn- enter!
   "Highlights a unit: the element itself, or in a zone the one last
