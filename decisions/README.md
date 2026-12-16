@@ -13,3 +13,4 @@ One file per decision: `YYYY-MM-DD-what-we-decided.md`. The title is the decisio
 - [Zones: the highlight stays in a panel until its edge](2026-12-15-zones.md) (v0.1.7)
 - [A closed select is opened with Space, not by the arrows](2026-12-15-a-select-is-opened-not-arrowed.md) (v0.1.10; sliders: v0.1.11)
 - [A table row opens its own buttons sideways](2026-12-16-a-table-row-opens-its-own-buttons-sideways.md) (v0.1.12)
+- [A scrolling box that holds controls is not a stop](2026-12-16-a-scrolling-box-is-not-a-stop.md) (v0.1.13)

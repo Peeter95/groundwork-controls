@@ -138,18 +138,21 @@
   (and (< (.-top r) js/innerHeight) (pos? (.-bottom r))
        (< (.-left r) js/innerWidth) (pos? (.-right r))))
 
+(defn- scrolls?
+  "Does el scroll: its content longer or wider than it, overflow auto or
+   scroll?"
+  [^js el]
+  (let [cs (js/getComputedStyle el)
+        by (fn [overflow more?] (and (#{"auto" "scroll" "overlay"} overflow) more?))]
+    (or (by (.-overflowY cs) (> (.-scrollHeight el) (+ 2 (.-clientHeight el))))
+        (by (.-overflowX cs) (> (.-scrollWidth el) (+ 2 (.-clientWidth el)))))))
+
 (defn- scrolling-area
-  "The nearest ancestor that scrolls (its content longer or wider than it,
-   overflow auto or scroll), or nil."
+  "The nearest ancestor that scrolls, or nil."
   [^js el]
   (loop [^js e (.-parentElement el)]
     (when (and e (not (identical? e js/document.body)) (not (identical? e js/document.documentElement)))
-      (let [cs (js/getComputedStyle e)
-            scrolls? (fn [overflow more?] (and (#{"auto" "scroll" "overlay"} overflow) more?))]
-        (if (or (scrolls? (.-overflowY cs) (> (.-scrollHeight e) (+ 2 (.-clientHeight e))))
-                (scrolls? (.-overflowX cs) (> (.-scrollWidth e) (+ 2 (.-clientWidth e)))))
-          e
-          (recur (.-parentElement e)))))))
+      (if (scrolls? e) e (recur (.-parentElement e))))))
 
 (defn- shown?
   "On screen, or scrolled out of sight inside a scrolling area that is on
@@ -180,10 +183,15 @@
        (filter on-top?)
        (last)))
 
-(defn- candidates []
-  (->> (array-seq (.querySelectorAll (or (open-dialog) js/document) focusable))
-       (remove #(.closest ^js % "canvas"))
-       (filter shown?)))
+(defn- candidates
+  "What the highlight can land on. A scrolling box that takes the focus
+   itself (to scroll by keys) but holds controls is not a stop: the
+   highlight goes to what is in it, and the box scrolls to show it."
+  []
+  (let [els (->> (array-seq (.querySelectorAll (or (open-dialog) js/document) focusable))
+                 (remove #(.closest ^js % "canvas"))
+                 (filter shown?))]
+    (remove (fn [^js el] (and (.querySelector el focusable) (scrolls? el))) els)))
 
 (defn- highlighted []
   (let [a js/document.activeElement]
