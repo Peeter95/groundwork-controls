@@ -310,6 +310,34 @@
                 kept
                 (nth els (nearest (rect from) (mapv rect els))))))))
 
+(def ^:private row-selector
+  "A row of a table: its own buttons sit inside it."
+  "tr, [role=row]")
+
+(defn- row-step!
+  "Left and right in a table row that has buttons of its own (a delete at
+   its end): from the row, right goes into them; from one of them, left
+   and right move along the row, and left past the first goes back out to
+   the row. Says whether it took the move: elsewhere the usual rules run."
+  [^js current dir all]
+  (when (contains? #{:left :right} dir)
+    (let [others (filterv #(not (identical? % current)) all)
+          held   (when (.matches current row-selector) (filterv #(holds? current %) others))
+          ^js row (some-> (.-parentElement current) (.closest row-selector))
+          row    (when (and row (some #(identical? % row) others)) row)]
+      (cond
+        (and (= :right dir) (seq held))
+        (focus! (apply min-key #(:left (rect %)) held))
+
+        row
+        (let [from  (rect current)
+              mates (filterv #(and (holds? row %) (not (identical? % row))) others)
+              rects (mapv rect mates)
+              next  (some #(when (in-line? dir from (nth rects %)) (nth mates %)) (rank dir from rects))]
+          (cond next            (focus! next)
+                (= :left dir)   (focus! row)
+                :else           true))))))
+
 (defn move!
   "Moves the highlight one step in dir, as device (:keyboard or
    :gamepad). With nothing highlighted, or its button gone, it starts at
@@ -322,6 +350,9 @@
     (cond
       (and current (= "range" (.-type current)) (contains? (slider-arrows current) dir) (= :gamepad device))
       (step-slider! current dir)
+
+      (and current (some #(identical? % current) all) (row-step! current dir all))
+      nil
 
       ;; inside a zone, by position; at its edge, out to the neighbouring
       ;; zone (where the highlight last was there) or a lone element
